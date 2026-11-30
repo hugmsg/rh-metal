@@ -291,8 +291,10 @@ CREATE TABLE public.ot_forfaits (
   modifie_le timestamp with time zone DEFAULT now() NOT NULL,
   mo_base numeric,
   ordre integer,
+  type text DEFAULT 'module'::text NOT NULL,
   CONSTRAINT ot_forfaits_lettre_check CHECK ((btrim(lettre) <> ''::text)),
-  CONSTRAINT ot_forfaits_pkey PRIMARY KEY (lettre)
+  CONSTRAINT ot_forfaits_pkey PRIMARY KEY (lettre),
+  CONSTRAINT ot_forfaits_type_check CHECK ((type = ANY (ARRAY['module'::text, 'container'::text, 'etabli'::text])))
 );
 ALTER TABLE public.ot_forfaits ENABLE ROW LEVEL SECURITY;
 

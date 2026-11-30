@@ -481,7 +481,7 @@ AS $function$
          coalesce((SELECT jsonb_agg(jsonb_build_object('ref', r.ref, 'description', r.description, 'mode', r.mode,
                      'temps_min', r.temps_min, 'mo_base', r.mo_base, 'mo', r.mo, 'prix_piece', r.prix_piece,
                      'mo_plafond', r.mo_plafond) ORDER BY r.ref) FROM ot_references r), '[]'::jsonb),
-         coalesce((SELECT jsonb_agg(jsonb_build_object('lettre', f.lettre, 'intitule', f.intitule, 'mo_base', f.mo_base,
+         coalesce((SELECT jsonb_agg(jsonb_build_object('lettre', f.lettre, 'intitule', f.intitule, 'type', f.type, 'mo_base', f.mo_base,
                      'mo', f.mo, 'prix_piece', f.prix_piece) ORDER BY f.lettre) FROM ot_forfaits f), '[]'::jsonb)
   RETURNING id;
 $function$;

@@ -800,12 +800,43 @@ BEGIN
      WHERE ref = v_cle;
     SELECT to_jsonb(r) INTO v_apres FROM ot_references r WHERE r.ref = v_cle;
   ELSIF p_type = 'forfait' THEN
-    SELECT to_jsonb(f) INTO v_avant FROM ot_forfaits f WHERE f.lettre = v_cle;
-    IF v_avant IS NULL THEN
-      RETURN jsonb_build_object('ok', false, 'message', 'Forfait inconnu : ' || v_cle);
+    IF v ? 'type' AND coalesce(v->>'type', '') NOT IN ('module', 'container', 'etabli') THEN
+      RETURN jsonb_build_object('ok', false, 'message', 'Type de forfait inconnu');
+    END IF;
+    IF coalesce((v->>'creer')::boolean, false) THEN
+      -- Création (2026-11-30) : code libre, en majuscules, qui ne doit se confondre avec rien d'autre sur une fiche.
+      v_cle := upper(v_cle);
+      IF v_cle !~ '^[A-Z0-9][A-Z0-9-]{0,11}$' THEN
+        RETURN jsonb_build_object('ok', false, 'message', 'Code invalide : lettres, chiffres et tirets, 12 caractères au plus');
+      END IF;
+      IF EXISTS (SELECT 1 FROM ot_forfaits WHERE upper(lettre) = v_cle) THEN
+        RETURN jsonb_build_object('ok', false, 'message', 'Ce code de forfait existe déjà : ' || v_cle);
+      END IF;
+      IF EXISTS (SELECT 1 FROM ot_references WHERE upper(ref) = v_cle) OR EXISTS (SELECT 1 FROM stock_articles WHERE upper(ref) = v_cle) THEN
+        RETURN jsonb_build_object('ok', false, 'message', 'Ce code est déjà une référence de pièce : ' || v_cle);
+      END IF;
+      IF btrim(coalesce(v->>'intitule', '')) = '' THEN
+        RETURN jsonb_build_object('ok', false, 'message', 'Intitulé manquant');
+      END IF;
+      IF NOT v ? 'type' THEN
+        RETURN jsonb_build_object('ok', false, 'message', 'Type manquant (module, container ou établi)');
+      END IF;
+      IF jsonb_typeof(v->'mo') IS DISTINCT FROM 'number' THEN
+        RETURN jsonb_build_object('ok', false, 'message', 'Main-d''œuvre manquante');
+      END IF;
+      INSERT INTO ot_forfaits (lettre, intitule, type, mo_base, mo, prix_piece, ordre, modifie_le)
+      VALUES (v_cle, btrim(v->>'intitule'), v->>'type', 0, 0, 0,
+              (SELECT coalesce(max(ordre), 0) + 10 FROM ot_forfaits WHERE type = v->>'type'), now());
+      v_avant := NULL;
+    ELSE
+      SELECT to_jsonb(f) INTO v_avant FROM ot_forfaits f WHERE f.lettre = v_cle;
+      IF v_avant IS NULL THEN
+        RETURN jsonb_build_object('ok', false, 'message', 'Forfait inconnu : ' || v_cle);
+      END IF;
     END IF;
     UPDATE ot_forfaits SET
       intitule   = CASE WHEN v ? 'intitule' AND btrim(coalesce(v->>'intitule', '')) <> '' THEN btrim(v->>'intitule') ELSE intitule END,
+      type       = CASE WHEN v ? 'type' THEN v->>'type' ELSE type END,
       mo_base    = CASE WHEN v ? 'mo' THEN coalesce((v->>'mo')::numeric, 0) * _ot_parametre('taux_base') / _ot_parametre('taux_horaire')
                         WHEN v ? 'mo_base' THEN coalesce((v->>'mo_base')::numeric, 0) ELSE mo_base END,
       prix_piece = CASE WHEN v ? 'prix_piece' THEN coalesce((v->>'prix_piece')::numeric, 0) ELSE prix_piece END,
@@ -853,7 +884,8 @@ AS $function$
   SELECT jsonb_build_object(
     'parametres', (SELECT jsonb_object_agg(cle, valeur) FROM ot_parametres),
     'forfaits', coalesce((SELECT jsonb_agg(jsonb_build_object(
-        'lettre', f.lettre, 'intitule', f.intitule, 'mo', f.mo, 'mo_base', f.mo_base, 'prix_piece', f.prix_piece,
+        'lettre', f.lettre, 'intitule', f.intitule, 'type', f.type, 'ordre', f.ordre,
+        'mo', f.mo, 'mo_base', f.mo_base, 'prix_piece', f.prix_piece,
         'pieces', coalesce((SELECT jsonb_agg(jsonb_build_object('ref', p.ref, 'qte', p.qte) ORDER BY p.ref)
                               FROM ot_forfait_pieces p WHERE p.lettre = f.lettre), '[]'::jsonb))
         ORDER BY f.lettre) FROM ot_forfaits f), '[]'::jsonb),
