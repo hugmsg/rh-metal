@@ -207,6 +207,29 @@ EXCEPTION WHEN OTHERS THEN
 END;
 $function$;
 
+CREATE OR REPLACE FUNCTION public.modules_documents()
+ RETURNS jsonb
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+  SELECT jsonb_build_object(
+    'commandes', (SELECT coalesce(jsonb_agg(jsonb_build_object('id', c.id, 'numero', c.numero, 'affaire', c.affaire,
+                         'code', c.code_planning, 'pdf', c.pdf, 'statut', c.statut) ORDER BY c.id), '[]'::jsonb)
+                    FROM commandes_loxam c
+                   WHERE coalesce(btrim(c.code_planning), '') <> '' AND c.pdf ? 'id'),
+    'expeditions', (SELECT coalesce(jsonb_agg(jsonb_build_object('id', e.id, 'numero', e.numero, 'bt', e.bt,
+                         'modules', e.modules, 'pdf', e.pdf, 'statut', e.statut) ORDER BY e.id), '[]'::jsonb)
+                      FROM expeditions_loxam e
+                     WHERE e.pdf ? 'id'),
+    'ot', (SELECT coalesce(jsonb_agg(jsonb_build_object('id', f.id, 'numero', f.numero_ot, 'code', f.code_planning,
+                  'statut', f.statut, 'fichiers', f.documents->'fichiers') ORDER BY f.id), '[]'::jsonb)
+             FROM ot_fiches f
+            WHERE f.numero_ot IS NOT NULL AND jsonb_typeof(f.documents->'fichiers') = 'array'
+              AND coalesce(btrim(f.code_planning), '') <> '')
+  );
+$function$;
+
 CREATE OR REPLACE FUNCTION public.ot_fiche(p_id bigint)
  RETURNS jsonb
  LANGUAGE sql
@@ -754,18 +777,20 @@ BEGIN
       unite       = CASE WHEN v ? 'unite' THEN coalesce(nullif(btrim(v->>'unite'), ''), 'unité') ELSE unite END,
       mode        = CASE WHEN v ? 'mode' THEN v->>'mode' ELSE mode END,
       temps_min   = CASE WHEN v ? 'temps_min' THEN (v->>'temps_min')::numeric ELSE temps_min END,
-      mo_base     = CASE WHEN v ? 'mo_base' THEN (v->>'mo_base')::numeric ELSE mo_base END,
+      mo_base     = CASE WHEN v ? 'mo_base' THEN (v->>'mo_base')::numeric
+                         WHEN v ? 'mo' AND (CASE WHEN v ? 'mode' THEN v->>'mode' ELSE mode END) = 'base'
+                           THEN (v->>'mo')::numeric * _ot_parametre('taux_base') / _ot_parametre('taux_horaire')
+                         ELSE mo_base END,
       mo          = CASE WHEN v ? 'mo' THEN (v->>'mo')::numeric ELSE mo END,
       prix_piece  = CASE WHEN v ? 'prix_piece' THEN (v->>'prix_piece')::numeric ELSE prix_piece END,
       mo_plafond  = CASE WHEN v ? 'mo_plafond' THEN (v->>'mo_plafond')::numeric ELSE mo_plafond END,
       modifie_le  = now()
      WHERE ref = v_cle;
-    -- Cohérence du mode choisi : ce qu'il faut pour calculer, sinon refus (tout est annulé).
     IF EXISTS (SELECT 1 FROM ot_references WHERE ref = v_cle AND (
          (mode = 'temps' AND NOT coalesce(temps_min, 0) > 0) OR
          (mode = 'base'  AND mo_base IS NULL) OR
          (mode = 'impose' AND mo IS NULL))) THEN
-      RAISE EXCEPTION USING MESSAGE = 'Mode incomplet : indiquez le temps, le montant de base ou le prix';
+      RAISE EXCEPTION USING MESSAGE = 'Mode incomplet : indiquez le prix';
     END IF;
     UPDATE ot_references SET
       mo_base = CASE WHEN mode = 'temps' THEN ceil(temps_min * _ot_parametre('taux_base') / 60) ELSE mo_base END,
