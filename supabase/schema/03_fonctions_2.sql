@@ -671,6 +671,8 @@ BEGIN
          date_commande = coalesce(nullif(p->>'date_commande', '')::date, date_commande),
          bt = nullif(btrim(p->>'bt'), ''),
          modules = v_mods,
+         pdf = CASE WHEN jsonb_typeof(p->'pdf') = 'object' AND p->'pdf' ? 'id' THEN p->'pdf' ELSE pdf END,
+         source = CASE WHEN jsonb_typeof(p->'pdf') = 'object' AND nullif(btrim(p->>'source'), '') IS NOT NULL THEN btrim(p->>'source') ELSE source END,
          modifie_par = nullif(btrim(p_par), ''), modifie_le = now()
    WHERE id = p_id
   RETURNING * INTO v_row;
