@@ -355,7 +355,7 @@ BEGIN
       LEFT JOIN ot_forfaits f ON f.lettre = o.ref
       LEFT JOIN ot_references r ON r.ref = o.ref
      WHERE NOT EXISTS (SELECT 1 FROM ot_lignes l WHERE l.fiche_id = p_fiche AND l.ref = o.ref);
-  ELSE
+  ELSIF p_modele = 'module' THEN
     INSERT INTO ot_lignes (fiche_id, ordre, bloc, ref, libelle, quantite, unite, origine)
     SELECT p_fiche, v_base + o.n, 'diverses', o.ref, coalesce(f.intitule, r.description, o.ref), 1, 'u', 'office'
       FROM (VALUES (1, 'E'), (2, 'SON-0074'), (3, 'SON-0072')) AS o(n, ref)
@@ -369,6 +369,7 @@ BEGIN
                    (5, 'SON-0102', 'Coupe panneaux', 'h')) AS o(n, ref, lib, unite)
      WHERE NOT EXISTS (SELECT 1 FROM ot_lignes l WHERE l.fiche_id = p_fiche AND l.ref = o.ref);
   END IF;
+  -- etabli : rien d'office.
 END;
 $function$;
 

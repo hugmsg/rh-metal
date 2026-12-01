@@ -381,7 +381,12 @@ AS $function$
 DECLARE
   v_code   text := upper(btrim(coalesce(p_code, '')));
   v_type   text := btrim(coalesce(p_module->>'type_module', ''));
-  v_modele text := CASE WHEN v_type ~* '^LC' THEN 'container' ELSE 'module' END;
+  v_choix  text := lower(btrim(coalesce(p_module->>'modele', '')));
+  v_modele text := CASE
+    WHEN v_choix IN ('module', 'container', 'etabli') THEN v_choix
+    WHEN v_type ~* '^LC' THEN 'container'
+    WHEN v_type ~* 'ETABLI' THEN 'etabli'
+    ELSE 'module' END;
   v_id     bigint;
 BEGIN
   IF v_code = '' THEN
@@ -389,6 +394,7 @@ BEGIN
   END IF;
   PERFORM pg_advisory_xact_lock(hashtext('ot_fiche:' || v_code));
 
+  -- Fiche existante : rouverte telle quelle (le type choisi est ignoré).
   SELECT id INTO v_id FROM ot_fiches
    WHERE code_planning = v_code AND statut IN ('brouillon', 'a_valider', 'validee', 'envoyee')
    ORDER BY (statut = 'envoyee'), cree_le DESC LIMIT 1;
