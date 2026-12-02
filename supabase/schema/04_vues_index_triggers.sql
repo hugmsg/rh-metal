@@ -57,6 +57,9 @@ CREATE VIEW public.pointages_today_vue AS
   WHERE ((((p.horodatage AT TIME ZONE 'Europe/Paris'::text))::date = CURRENT_DATE) AND _est_admin_rh())
   ORDER BY p.horodatage DESC;
 
+CREATE INDEX chiffrages_code ON public.chiffrages USING btree (upper(code_planning));
+CREATE UNIQUE INDEX chiffrages_numero ON public.chiffrages USING btree (numero);
+CREATE UNIQUE INDEX chiffrages_un_en_cours ON public.chiffrages USING btree (upper(code_planning)) WHERE (statut = ANY (ARRAY['brouillon'::text, 'envoye'::text]));
 CREATE INDEX commandes_loxam_code ON public.commandes_loxam USING btree (upper(code_planning));
 CREATE UNIQUE INDEX commandes_loxam_numero_actif ON public.commandes_loxam USING btree (numero) WHERE (statut <> 'annulee'::text);
 CREATE INDEX connexion_pwa_essais_compte_idx ON public.connexion_pwa_essais USING btree (compte_id, at DESC);

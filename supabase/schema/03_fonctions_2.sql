@@ -60,6 +60,162 @@ BEGIN
 END;
 $function$;
 
+CREATE OR REPLACE FUNCTION public.chiffrage_enregistrer(p jsonb, p_par text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_id      bigint := nullif(p->>'id', '')::bigint;
+  v_code    text   := upper(btrim(coalesce(p->>'code_planning', '')));
+  v_modele  text   := coalesce(nullif(btrim(p->>'modele'), ''), 'etabli');
+  v_old     chiffrages;
+  v_lignes  jsonb;
+  v_mo      numeric(12,2);
+  v_pc      numeric(12,2);
+  v_ht      numeric(12,2);
+  v_tva     numeric(12,2);
+  v_taux    numeric(5,2) := 20;
+  v_indice  text := '';
+  v_num     text;
+  v_an      text := to_char(now() AT TIME ZONE 'Europe/Paris', 'YYYY');
+  v_n       int;
+  v_row     chiffrages;
+BEGIN
+  IF v_code !~ '^[A-Z0-9]{4,12}$' THEN
+    RETURN jsonb_build_object('ok', false, 'message', 'Code matériel invalide : « ' || v_code || ' »');
+  END IF;
+  IF v_modele NOT IN ('etabli', 'module', 'container') THEN
+    RETURN jsonb_build_object('ok', false, 'message', 'Type de devis inconnu : ' || v_modele);
+  END IF;
+
+  SELECT coalesce(jsonb_agg(jsonb_build_object(
+           'lettre', f.lettre, 'intitule', f.intitule,
+           'prix_mo', round(coalesce(f.mo, 0), 2), 'prix_piece', round(coalesce(f.prix_piece, 0), 2),
+           'mo', s.mo AND coalesce(f.mo, 0) > 0, 'pc', s.pc AND coalesce(f.prix_piece, 0) > 0,
+           'montant', (CASE WHEN s.mo THEN round(coalesce(f.mo, 0), 2) ELSE 0 END)
+                    + (CASE WHEN s.pc THEN round(coalesce(f.prix_piece, 0), 2) ELSE 0 END))
+           ORDER BY f.ordre, f.lettre), '[]'::jsonb),
+         coalesce(sum(CASE WHEN s.mo THEN round(coalesce(f.mo, 0), 2) ELSE 0 END), 0),
+         coalesce(sum(CASE WHEN s.pc THEN round(coalesce(f.prix_piece, 0), 2) ELSE 0 END), 0)
+    INTO v_lignes, v_mo, v_pc
+    FROM (SELECT btrim(e->>'lettre') AS lettre,
+                 coalesce((e->>'mo')::boolean, false) AS mo,
+                 coalesce((e->>'pc')::boolean, false) AS pc
+            FROM jsonb_array_elements(coalesce(p->'lignes', '[]'::jsonb)) e) s
+    JOIN ot_forfaits f ON f.lettre = s.lettre AND f.type = v_modele
+   WHERE (s.mo AND coalesce(f.mo, 0) > 0) OR (s.pc AND coalesce(f.prix_piece, 0) > 0);
+
+  v_ht  := v_mo + v_pc;
+  IF v_ht <= 0 THEN
+    RETURN jsonb_build_object('ok', false, 'message', 'Aucune opération cochée');
+  END IF;
+  v_tva := round(v_ht * v_taux / 100, 2);
+
+  IF v_id IS NOT NULL THEN
+    SELECT * INTO v_old FROM chiffrages WHERE id = v_id FOR UPDATE;
+    IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'message', 'Devis introuvable'); END IF;
+    IF v_old.statut NOT IN ('brouillon', 'envoye') THEN
+      RETURN jsonb_build_object('ok', false, 'message', 'Devis ' || v_old.numero || ' ' || CASE v_old.statut WHEN 'envoye' THEN 'envoyé' WHEN 'commande' THEN 'commandé' WHEN 'refuse' THEN 'refusé' WHEN 'annule' THEN 'annulé' ELSE v_old.statut END || ' : il ne se modifie plus');
+    END IF;
+    IF upper(v_old.code_planning) <> v_code THEN
+      RETURN jsonb_build_object('ok', false, 'message', 'Le matériel d''un devis ne se change pas');
+    END IF;
+    v_indice := v_old.indice;
+    IF v_old.statut = 'envoye' AND (v_old.lignes <> v_lignes OR coalesce(v_old.remarque, '') <> coalesce(btrim(p->>'remarque'), '')) THEN
+      v_indice := CASE WHEN v_old.indice = '' THEN 'B' ELSE chr(ascii(v_old.indice) + 1) END;
+    END IF;
+    UPDATE chiffrages SET
+        numero_parc   = coalesce(nullif(btrim(p->>'numero_parc'), ''), numero_parc),
+        type_materiel = coalesce(nullif(btrim(p->>'type_materiel'), ''), type_materiel),
+        agence        = coalesce(nullif(btrim(p->>'agence'), ''), agence),
+        remarque      = nullif(btrim(coalesce(p->>'remarque', '')), ''),
+        lignes = v_lignes, total_mo = v_mo, total_pieces = v_pc, total_ht = v_ht,
+        taux_tva = v_taux, total_tva = v_tva, total_ttc = v_ht + v_tva,
+        indice = v_indice,
+        statut = CASE WHEN v_indice <> v_old.indice THEN 'brouillon' ELSE v_old.statut END,
+        pdf    = CASE WHEN v_old.lignes = v_lignes AND coalesce(v_old.remarque, '') = coalesce(btrim(p->>'remarque'), '')
+                      THEN v_old.pdf ELSE NULL END,
+        modifie_par = p_par, modifie_le = now()
+      WHERE id = v_id RETURNING * INTO v_row;
+    RETURN to_jsonb(v_row) || jsonb_build_object('ok', true, 'nouvel_indice', v_indice <> v_old.indice);
+  END IF;
+
+  SELECT * INTO v_old FROM chiffrages WHERE upper(code_planning) = v_code AND statut IN ('brouillon', 'envoye') LIMIT 1;
+  IF FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'conflit', true, 'id', v_old.id,
+      'message', 'Un devis est déjà en cours pour ' || v_code || ' : ' || v_old.numero);
+  END IF;
+
+  PERFORM pg_advisory_xact_lock(hashtext('chiffrages_numero'));
+  SELECT coalesce(max(substring(numero FROM '^DEV-\d{4}-(\d+)$')::int), 0) + 1 INTO v_n
+    FROM chiffrages WHERE numero LIKE 'DEV-' || v_an || '-%';
+  v_num := 'DEV-' || v_an || '-' || lpad(v_n::text, 3, '0');
+
+  INSERT INTO chiffrages (numero, code_planning, numero_parc, type_materiel, modele, agence, remarque,
+                          lignes, total_mo, total_pieces, total_ht, taux_tva, total_tva, total_ttc,
+                          cree_par, modifie_par)
+  VALUES (v_num, v_code, nullif(btrim(coalesce(p->>'numero_parc', '')), ''),
+          nullif(btrim(coalesce(p->>'type_materiel', '')), ''), v_modele,
+          nullif(btrim(coalesce(p->>'agence', '')), ''), nullif(btrim(coalesce(p->>'remarque', '')), ''),
+          v_lignes, v_mo, v_pc, v_ht, v_taux, v_tva, v_ht + v_tva, p_par, p_par)
+  RETURNING * INTO v_row;
+  RETURN to_jsonb(v_row) || jsonb_build_object('ok', true);
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.chiffrage_pdf(p_id bigint, p_pdf jsonb)
+ RETURNS jsonb
+ LANGUAGE sql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+  UPDATE chiffrages SET pdf = p_pdf WHERE id = p_id RETURNING to_jsonb(chiffrages.*) || jsonb_build_object('ok', true);
+$function$;
+
+CREATE OR REPLACE FUNCTION public.chiffrage_statut(p_id bigint, p_statut text, p_par text, p_motif text DEFAULT NULL::text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v chiffrages;
+BEGIN
+  SELECT * INTO v FROM chiffrages WHERE id = p_id FOR UPDATE;
+  IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'message', 'Devis introuvable'); END IF;
+  IF NOT (
+       (p_statut = 'envoye'   AND v.statut IN ('brouillon', 'envoye'))
+    OR (p_statut = 'commande' AND v.statut IN ('brouillon', 'envoye'))
+    OR (p_statut = 'refuse'   AND v.statut = 'envoye')
+    OR (p_statut = 'annule'   AND v.statut IN ('brouillon', 'envoye'))
+  ) THEN
+    RETURN jsonb_build_object('ok', false, 'message', 'Devis ' || v.numero || ' ' || CASE v.statut WHEN 'envoye' THEN 'envoyé' WHEN 'commande' THEN 'commandé' WHEN 'refuse' THEN 'refusé' WHEN 'annule' THEN 'annulé' ELSE v.statut END || ' : passage à « ' || CASE p_statut WHEN 'envoye' THEN 'envoyé' WHEN 'commande' THEN 'commandé' WHEN 'refuse' THEN 'refusé' WHEN 'annule' THEN 'annulé' ELSE p_statut END || ' » impossible');
+  END IF;
+  IF p_statut = 'envoye' AND v.pdf IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'message', 'Devis ' || v.numero || ' sans PDF : l''enregistrer d''abord');
+  END IF;
+  IF p_statut = 'envoye' THEN
+    UPDATE chiffrages SET statut = 'envoye', envoye_par = p_par, envoye_le = now() WHERE id = p_id RETURNING * INTO v;
+  ELSE
+    UPDATE chiffrages SET statut = p_statut, statut_par = p_par, statut_le = now(),
+                          motif = nullif(btrim(coalesce(p_motif, '')), '')
+     WHERE id = p_id RETURNING * INTO v;
+  END IF;
+  RETURN to_jsonb(v) || jsonb_build_object('ok', true);
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.chiffrages_liste()
+ RETURNS jsonb
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+  SELECT coalesce(jsonb_agg(to_jsonb(c) ORDER BY c.id DESC), '[]'::jsonb) FROM chiffrages c;
+$function$;
+
 CREATE OR REPLACE FUNCTION public.cloturer_mois(p_mois date, p_resume text DEFAULT NULL::text)
  RETURNS jsonb
  LANGUAGE plpgsql
