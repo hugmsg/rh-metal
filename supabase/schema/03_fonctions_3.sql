@@ -372,6 +372,52 @@ BEGIN
 END;
 $function$;
 
+CREATE OR REPLACE FUNCTION public.ot_fiche_etabli(p_id bigint, p_etabli jsonb, p_notes text, p_par text, p_version text, p_admin boolean)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_f      ot_fiches;
+  v_faits  jsonb;
+  v_ajouts jsonb;
+BEGIN
+  SELECT * INTO v_f FROM ot_fiches WHERE id = p_id FOR UPDATE;
+  IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'message', 'Fiche introuvable'); END IF;
+  IF v_f.modele <> 'etabli' THEN RETURN jsonb_build_object('ok', false, 'message', 'Ce n''est pas une fiche établi'); END IF;
+  IF _stock_iso(v_f.modifie_le) IS DISTINCT FROM p_version THEN
+    RETURN jsonb_build_object('ok', false, 'conflit', true, 'message', 'La fiche a été modifiée par ailleurs : rechargez-la');
+  END IF;
+  IF NOT (v_f.statut = 'brouillon' OR (v_f.statut = 'a_valider' AND p_admin)) THEN
+    RETURN jsonb_build_object('ok', false, 'message', 'Fiche non modifiable (' || v_f.statut || ')');
+  END IF;
+
+  -- Confirmations : seulement les lettres du devis, valeurs true / false (absente = à confirmer)
+  SELECT coalesce(jsonb_object_agg(l->>'lettre', (p_etabli->'faits'->>(l->>'lettre'))::boolean), '{}'::jsonb) INTO v_faits
+    FROM chiffrages c, jsonb_array_elements(c.lignes) l
+   WHERE c.id = v_f.chiffrage_id AND jsonb_typeof(p_etabli->'faits'->(l->>'lettre')) = 'boolean';
+  -- Ajouts : libellé obligatoire, montant ≥ 0 ou vide ; 40 au plus. Le montant est fixé par un administrateur : un
+  -- non-administrateur (qui ne le voit pas) garde celui déjà saisi pour le même libellé.
+  SELECT coalesce(jsonb_agg(jsonb_build_object('libelle', left(btrim(a->>'libelle'), 200),
+                                               'montant', CASE
+                                                 WHEN NOT p_admin THEN (SELECT o->'montant' FROM jsonb_array_elements(coalesce(v_f.etabli->'ajouts', '[]'::jsonb)) o
+                                                                         WHERE o->>'libelle' = left(btrim(a->>'libelle'), 200) LIMIT 1)
+                                                 WHEN jsonb_typeof(a->'montant') = 'number' AND (a->>'montant')::numeric >= 0
+                                                   THEN to_jsonb(round((a->>'montant')::numeric, 2)) END) ORDER BY n), '[]'::jsonb) INTO v_ajouts
+    FROM jsonb_array_elements(CASE WHEN jsonb_typeof(p_etabli->'ajouts') = 'array' THEN p_etabli->'ajouts' ELSE '[]'::jsonb END)
+         WITH ORDINALITY AS t(a, n)
+   WHERE btrim(coalesce(a->>'libelle', '')) <> '' AND n <= 40;
+
+  UPDATE ot_fiches
+     SET etabli = jsonb_build_object('faits', v_faits, 'ajouts', v_ajouts),
+         notes = coalesce(p_notes, notes), modifie_le = clock_timestamp(),
+         saisi_par = CASE WHEN saisi_par = '' THEN btrim(coalesce(p_par, '')) ELSE saisi_par END
+   WHERE id = p_id;
+  RETURN _ot_fiche_json(p_id) || jsonb_build_object('ok', true);
+END;
+$function$;
+
 CREATE OR REPLACE FUNCTION public.ot_fiche_ouvrir(p_code text, p_module jsonb, p_par text)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -388,6 +434,7 @@ DECLARE
     WHEN v_type ~* 'ETABLI' THEN 'etabli'
     ELSE 'module' END;
   v_id     bigint;
+  v_devis  bigint;
 BEGIN
   IF v_code = '' THEN
     RETURN jsonb_build_object('ok', false, 'message', 'Code planning manquant');
@@ -399,30 +446,42 @@ BEGIN
    WHERE code_planning = v_code AND statut IN ('brouillon', 'a_valider', 'validee', 'envoyee')
    ORDER BY (statut = 'envoyee'), cree_le DESC LIMIT 1;
   IF v_id IS NOT NULL THEN
+    -- Fiche établi encore sans devis (ouverte avant le chiffrage) : rattachée maintenant si un devis existe
+    UPDATE ot_fiches SET chiffrage_id = _ot_etabli_devis(v_code),
+                         etabli = coalesce(etabli, '{"faits": {}, "ajouts": []}'::jsonb), modifie_le = clock_timestamp()
+     WHERE id = v_id AND modele = 'etabli' AND chiffrage_id IS NULL AND statut IN ('brouillon', 'a_valider')
+       AND _ot_etabli_devis(v_code) IS NOT NULL;
     RETURN _ot_fiche_json(v_id) || jsonb_build_object('ok', true, 'existante', true);
   END IF;
 
-  INSERT INTO ot_fiches (code_planning, numero_module, agence, type_module, commentaire, saisi_par, modele)
+  IF v_modele = 'etabli' THEN
+    v_devis := _ot_etabli_devis(v_code);
+  END IF;
+
+  INSERT INTO ot_fiches (code_planning, numero_module, agence, type_module, commentaire, saisi_par, modele, chiffrage_id, etabli)
   VALUES (v_code, btrim(coalesce(p_module->>'numero_module', '')), btrim(coalesce(p_module->>'agence', '')),
-          v_type, btrim(coalesce(p_module->>'commentaire', '')), btrim(coalesce(p_par, '')), v_modele)
+          v_type, btrim(coalesce(p_module->>'commentaire', '')), btrim(coalesce(p_par, '')), v_modele,
+          v_devis, CASE WHEN v_modele = 'etabli' THEN '{"faits": {}, "ajouts": []}'::jsonb END)
   RETURNING id INTO v_id;
 
-  -- Poses 🔧 déjà enregistrées dans le stock pour ce code planning.
-  INSERT INTO ot_lignes (fiche_id, ordre, bloc, ref, libelle, quantite, unite, origine)
-  SELECT v_id, (row_number() OVER (ORDER BY min(m.date), m.ref))::integer, 'pieces', m.ref,
-         coalesce(nullif(max(r.description), ''), nullif(max(a.description), ''), m.ref),
-         sum(m.quantite), 'u', 'atelier'
-    FROM stock_mouvements m
-    LEFT JOIN ot_references r ON r.ref = m.ref
-    LEFT JOIN stock_articles a ON a.ref = m.ref
-   WHERE m.type = 'sortie' AND m.note ~ ('^\[Pose ' || v_code || '\]')
-   GROUP BY m.ref
-  HAVING sum(m.quantite) > 0;
+  IF v_modele <> 'etabli' THEN
+    -- Poses 🔧 déjà enregistrées dans le stock pour ce code planning.
+    INSERT INTO ot_lignes (fiche_id, ordre, bloc, ref, libelle, quantite, unite, origine)
+    SELECT v_id, (row_number() OVER (ORDER BY min(m.date), m.ref))::integer, 'pieces', m.ref,
+           coalesce(nullif(max(r.description), ''), nullif(max(a.description), ''), m.ref),
+           sum(m.quantite), 'u', 'atelier'
+      FROM stock_mouvements m
+      LEFT JOIN ot_references r ON r.ref = m.ref
+      LEFT JOIN stock_articles a ON a.ref = m.ref
+     WHERE m.type = 'sortie' AND m.note ~ ('^\[Pose ' || v_code || '\]')
+     GROUP BY m.ref
+    HAVING sum(m.quantite) > 0;
 
-  -- Lignes d'office du modèle (le bureau retire ce qui ne s'applique pas) ; poses converties en forfaits (container).
-  PERFORM _ot_fiche_office(v_id, v_modele);
-  IF v_modele = 'container' THEN
-    PERFORM _ot_container_convertir(v_id);
+    -- Lignes d'office du modèle (le bureau retire ce qui ne s'applique pas) ; poses converties en forfaits (container).
+    PERFORM _ot_fiche_office(v_id, v_modele);
+    IF v_modele = 'container' THEN
+      PERFORM _ot_container_convertir(v_id);
+    END IF;
   END IF;
 
   RETURN _ot_fiche_json(v_id) || jsonb_build_object('ok', true, 'existante', false);
@@ -441,6 +500,7 @@ DECLARE
   v_jour   text;
   v_n      integer;
   v_stock  jsonb;
+  v_reste  integer;
 BEGIN
   SELECT * INTO v_f FROM ot_fiches WHERE id = p_id FOR UPDATE;
   IF NOT FOUND THEN
@@ -458,11 +518,23 @@ BEGIN
   END IF;
 
   IF p_statut = 'validee' THEN
-    IF NOT EXISTS (SELECT 1 FROM ot_lignes WHERE fiche_id = p_id AND coalesce(quantite, 0) > 0) THEN
-      RETURN jsonb_build_object('ok', false, 'message', 'Aucune ligne avec quantité');
+    IF v_f.modele = 'etabli' THEN
+      IF v_f.chiffrage_id IS NULL THEN
+        RETURN jsonb_build_object('ok', false, 'message', 'Fiche établi sans devis : faire le chiffrage d''abord');
+      END IF;
+      SELECT count(*) INTO v_reste
+        FROM chiffrages c, jsonb_array_elements(c.lignes) l
+       WHERE c.id = v_f.chiffrage_id AND jsonb_typeof(v_f.etabli->'faits'->(l->>'lettre')) IS DISTINCT FROM 'boolean';
+      IF v_reste > 0 THEN
+        RETURN jsonb_build_object('ok', false, 'message', v_reste || ' ligne(s) chiffrée(s) à confirmer (fait / non réalisé)');
+      END IF;
+    ELSE
+      IF NOT EXISTS (SELECT 1 FROM ot_lignes WHERE fiche_id = p_id AND coalesce(quantite, 0) > 0) THEN
+        RETURN jsonb_build_object('ok', false, 'message', 'Aucune ligne avec quantité');
+      END IF;
+      UPDATE ot_lignes l SET mo_unitaire = c.mo_unitaire, prix_piece_unitaire = c.prix_piece_unitaire
+        FROM _ot_lignes_calcul(p_id) c WHERE c.id = l.id;
     END IF;
-    UPDATE ot_lignes l SET mo_unitaire = c.mo_unitaire, prix_piece_unitaire = c.prix_piece_unitaire
-      FROM _ot_lignes_calcul(p_id) c WHERE c.id = l.id;
     IF v_f.numero_ot IS NULL OR (v_f.numero_ot LIKE 'ESSAI-%' AND _ot_parametre('essai') <> 1) THEN
       PERFORM pg_advisory_xact_lock(hashtext('ot_numero'));
       v_jour := to_char(now() AT TIME ZONE 'Europe/Paris', 'YYMMDD');
@@ -478,7 +550,7 @@ BEGIN
        SET statut = 'validee', numero_ot = v_f.numero_ot, total_ht = (_ot_totaux(p_id)->>'total')::numeric,
            valide_par = btrim(coalesce(p_par, '')), valide_le = now(), modifie_le = clock_timestamp()
      WHERE id = p_id;
-    IF _ot_parametre('essai') <> 1 THEN
+    IF _ot_parametre('essai') <> 1 AND v_f.modele <> 'etabli' THEN
       v_stock := ot_fiche_stock(p_id, p_par);
     END IF;
   ELSIF v_de = 'validee' AND p_statut = 'a_valider' THEN

@@ -325,6 +325,18 @@ BEGIN
 END;
 $function$;
 
+CREATE OR REPLACE FUNCTION public._ot_etabli_devis(p_code text)
+ RETURNS bigint
+ LANGUAGE sql
+ STABLE
+ SET search_path TO 'public'
+AS $function$
+  SELECT c.id FROM chiffrages c
+   WHERE upper(btrim(c.code_planning)) = upper(btrim(p_code)) AND c.statut IN ('commande', 'envoye', 'brouillon')
+   ORDER BY (c.statut = 'commande') DESC, (c.statut = 'envoye') DESC, c.id DESC
+   LIMIT 1;
+$function$;
+
 CREATE OR REPLACE FUNCTION public._ot_fiche_date(f ot_fiches)
  RETURNS date
  LANGUAGE sql
@@ -352,7 +364,13 @@ AS $function$
     'stock_le', _stock_iso(f.stock_le),
     'documents', f.documents,
     'totaux', _ot_totaux(f.id),
-    'lignes', coalesce((SELECT jsonb_agg(to_jsonb(c)) FROM _ot_lignes_calcul(f.id) c), '[]'::jsonb))
+    'lignes', coalesce((SELECT jsonb_agg(to_jsonb(c)) FROM _ot_lignes_calcul(f.id) c), '[]'::jsonb),
+    'chiffrage_id', f.chiffrage_id,
+    'etabli', f.etabli,
+    'devis', (SELECT jsonb_build_object('id', c.id, 'numero', c.numero || CASE WHEN c.indice <> '' THEN '-' || c.indice ELSE '' END,
+                                        'statut', c.statut, 'commande_ref', c.commande_ref, 'total_ht', c.total_ht,
+                                        'remarque', c.remarque, 'lignes', c.lignes)
+                FROM chiffrages c WHERE c.id = f.chiffrage_id))
     FROM ot_fiches f WHERE f.id = p_id;
 $function$;
 
@@ -575,7 +593,13 @@ CREATE OR REPLACE FUNCTION public._ot_totaux(p_fiche bigint)
  STABLE
  SET search_path TO 'public'
 AS $function$
-  WITH s AS (
+  WITH e AS (
+    SELECT c.total_ht,
+           (SELECT coalesce(sum(CASE WHEN jsonb_typeof(a->'montant') = 'number' THEN (a->>'montant')::numeric ELSE 0 END), 0)
+              FROM jsonb_array_elements(coalesce(f.etabli->'ajouts', '[]'::jsonb)) a) AS ajouts
+      FROM ot_fiches f JOIN chiffrages c ON c.id = f.chiffrage_id
+     WHERE f.id = p_fiche AND f.modele = 'etabli'
+  ), s AS (
     SELECT coalesce(sum(mo_ligne), 0) AS mo, coalesce(sum(piece_ligne), 0) AS pieces
       FROM _ot_lignes_calcul(p_fiche)
   ), m AS (
@@ -584,9 +608,12 @@ AS $function$
                      ELSE 0 END AS mo_pieces
       FROM s
   )
-  SELECT jsonb_build_object('mo_lignes', round(m.mo, 2), 'somme_pieces', round(m.pieces, 2),
-                            'mo_pieces', m.mo_pieces, 'total', round(m.mo + m.mo_pieces, 2))
-    FROM m;
+  SELECT CASE WHEN EXISTS (SELECT 1 FROM e)
+    THEN (SELECT jsonb_build_object('mo_lignes', round(e.total_ht, 2), 'somme_pieces', 0, 'mo_pieces', 0,
+                                    'total', round(e.total_ht, 2), 'etabli', true, 'ajouts_info', round(e.ajouts, 2)) FROM e)
+    ELSE (SELECT jsonb_build_object('mo_lignes', round(m.mo, 2), 'somme_pieces', round(m.pieces, 2),
+                                    'mo_pieces', m.mo_pieces, 'total', round(m.mo + m.mo_pieces, 2)) FROM m)
+  END;
 $function$;
 
 CREATE OR REPLACE FUNCTION public._paques(p_annee integer)
