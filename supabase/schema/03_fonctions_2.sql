@@ -60,6 +60,48 @@ BEGIN
 END;
 $function$;
 
+CREATE OR REPLACE FUNCTION public.chiffrage_commander(p_id bigint, p_commande text, p_par text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v chiffrages;
+BEGIN
+  SELECT * INTO v FROM chiffrages WHERE id = p_id FOR UPDATE;
+  IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'message', 'Devis introuvable'); END IF;
+  IF v.statut = 'commande' AND coalesce(v.commande_ref, '') NOT IN ('', btrim(p_commande)) THEN
+    RETURN jsonb_build_object('ok', false, 'message', 'Devis ' || v.numero || ' déjà commandé (commande ' || v.commande_ref || ')');
+  END IF;
+  IF v.statut NOT IN ('brouillon', 'envoye', 'commande') THEN
+    RETURN jsonb_build_object('ok', false, 'message', 'Devis ' || v.numero || ' ' || v.statut);
+  END IF;
+  UPDATE chiffrages SET statut = 'commande', commande_ref = btrim(p_commande),
+                        statut_par = coalesce(statut_par, p_par), statut_le = coalesce(statut_le, now())
+   WHERE id = p_id RETURNING * INTO v;
+  RETURN to_jsonb(v) || jsonb_build_object('ok', true);
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.chiffrage_decommander(p_commande text, p_par text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v chiffrages;
+BEGIN
+  UPDATE chiffrages SET statut = CASE WHEN envoye_le IS NOT NULL THEN 'envoye' ELSE 'brouillon' END,
+                        commande_ref = NULL, statut_par = NULL, statut_le = NULL
+   WHERE statut = 'commande' AND commande_ref = btrim(p_commande)
+  RETURNING * INTO v;
+  IF v.id IS NULL THEN RETURN jsonb_build_object('ok', true, 'aucun', true); END IF;
+  RETURN to_jsonb(v) || jsonb_build_object('ok', true);
+END;
+$function$;
+
 CREATE OR REPLACE FUNCTION public.chiffrage_enregistrer(p jsonb, p_par text)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -340,7 +382,8 @@ AS $function$
                         FROM commandes_loxam c
                        WHERE l.code <> '' AND upper(c.code_planning) = upper(l.code)
                          AND c.statut <> 'annulee' AND c.numero <> l.numero),
-           'ot', public._commande_ot(l.code, l.ref)
+           'ot', public._commande_ot(l.code, l.ref),
+           'devis', public._commande_devis(l.code, l.ref)
          ) ORDER BY l.ord), '[]'::jsonb)
     FROM (SELECT ord,
                  btrim(coalesce(e->>'numero', '')) AS numero,

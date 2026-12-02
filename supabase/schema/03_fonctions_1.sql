@@ -76,6 +76,23 @@ AS $function$
   LIMIT 1;
 $function$;
 
+CREATE OR REPLACE FUNCTION public._commande_devis(p_code text, p_ref text)
+ RETURNS jsonb
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+  SELECT jsonb_build_object('id', c.id, 'numero', c.numero || CASE WHEN c.indice <> '' THEN '-' || c.indice ELSE '' END,
+                            'total', c.total_ht, 'code', upper(c.code_planning), 'statut', c.statut,
+                            'commande_ref', c.commande_ref, 'modele', c.modele)
+    FROM chiffrages c
+   WHERE c.statut IN ('brouillon', 'envoye', 'commande')
+     AND ((p_code <> '' AND upper(btrim(c.code_planning)) = upper(p_code))
+       OR (p_code = '' AND p_ref <> '' AND upper(btrim(c.numero_parc)) = upper(p_ref)))
+   ORDER BY c.id DESC
+   LIMIT 1;
+$function$;
+
 CREATE OR REPLACE FUNCTION public._conge_label(p_type text)
  RETURNS text
  LANGUAGE sql
