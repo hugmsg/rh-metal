@@ -59,6 +59,8 @@ CREATE TABLE public.commandes_loxam (
   annule_le timestamp with time zone,
   ebp_le timestamp with time zone,
   ebp_par text,
+  modifie_par text,
+  modifie_le timestamp with time zone,
   CONSTRAINT commandes_loxam_pkey PRIMARY KEY (id),
   CONSTRAINT commandes_loxam_source_check CHECK ((source = ANY (ARRAY['texte'::text, 'ocr'::text, 'manuel'::text]))),
   CONSTRAINT commandes_loxam_statut_check CHECK ((statut = ANY (ARRAY['validee'::text, 'annulee'::text])))

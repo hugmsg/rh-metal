@@ -343,6 +343,45 @@ BEGIN
 END;
 $function$;
 
+CREATE OR REPLACE FUNCTION public.commande_modifier(p_id bigint, p jsonb, p_par text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_row     commandes_loxam;
+  v_affaire text := upper(btrim(coalesce(p->>'affaire', '')));
+  v_client  text := btrim(coalesce(p->>'client', ''));
+  v_dc      date;
+  v_ds      date;
+BEGIN
+  SELECT * INTO v_row FROM commandes_loxam WHERE id = p_id FOR UPDATE;
+  IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'message', 'Commande introuvable'); END IF;
+  IF v_row.statut = 'annulee' THEN RETURN jsonb_build_object('ok', false, 'message', 'Commande annulée : non modifiable'); END IF;
+  IF v_affaire <> '' AND v_affaire !~ '^\d{4}-[A-Z]*\d{1,5}$' THEN
+    RETURN jsonb_build_object('ok', false, 'message', 'N° d''affaire attendu sous la forme 2026-098 ou 2026-CONTA071 : « ' || v_affaire || ' »');
+  END IF;
+  IF v_client ~ '^\d{1,4}$' THEN v_client := lpad(v_client, 4, '0'); END IF;
+  IF v_client <> '' AND v_client !~ '^\d{4}$' THEN
+    RETURN jsonb_build_object('ok', false, 'message', 'Agence attendue sur 4 chiffres : « ' || v_client || ' »');
+  END IF;
+  BEGIN
+    v_dc := nullif(btrim(coalesce(p->>'date_commande', '')), '')::date;
+    v_ds := nullif(btrim(coalesce(p->>'date_souhaitee', '')), '')::date;
+  EXCEPTION WHEN others THEN
+    RETURN jsonb_build_object('ok', false, 'message', 'Date illisible');
+  END;
+  UPDATE commandes_loxam
+     SET affaire = nullif(v_affaire, ''), client = nullif(v_client, ''),
+         date_commande = v_dc, date_souhaitee = v_ds,
+         modifie_par = nullif(btrim(coalesce(p_par, '')), ''), modifie_le = now()
+   WHERE id = p_id
+  RETURNING * INTO v_row;
+  RETURN jsonb_build_object('ok', true, 'commande', to_jsonb(v_row));
+END;
+$function$;
+
 CREATE OR REPLACE FUNCTION public.commandes_ebp_marquer(p_ids bigint[], p_par text)
  RETURNS jsonb
  LANGUAGE sql
