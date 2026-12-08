@@ -189,6 +189,7 @@ CREATE TABLE public.employes (
   auth_user_id uuid,
   is_rh_admin boolean DEFAULT false NOT NULL,
   acces_externe boolean DEFAULT false NOT NULL,
+  is_rh_lecteur boolean DEFAULT false NOT NULL,
   CONSTRAINT employes_auth_user_id_key UNIQUE (auth_user_id),
   CONSTRAINT employes_nfc_uid_key UNIQUE (nfc_uid),
   CONSTRAINT employes_pkey PRIMARY KEY (id),

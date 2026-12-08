@@ -181,6 +181,18 @@ AS $function$
     SELECT 1 FROM public.comptes_kiosque WHERE auth_user_id = auth.uid());
 $function$;
 
+CREATE OR REPLACE FUNCTION public._est_suivi_rh()
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+  SELECT auth.uid() IS NOT NULL AND EXISTS (
+    SELECT 1 FROM public.employes
+    WHERE auth_user_id = auth.uid() AND supprime = false
+      AND (is_rh_admin OR (is_rh_lecteur AND (acces_externe OR date_sortie IS NULL OR date_sortie >= (now() AT TIME ZONE 'Europe/Paris')::date))));
+$function$;
+
 CREATE OR REPLACE FUNCTION public._exiger_admin_rh()
  RETURNS void
  LANGUAGE plpgsql
@@ -209,6 +221,19 @@ BEGIN
     OR EXISTS (SELECT 1 FROM public.employes WHERE auth_user_id = auth.uid() AND is_rh_admin AND supprime = false)
   ) THEN
     RAISE EXCEPTION 'Réservé au kiosque de pointage' USING ERRCODE = '42501';
+  END IF;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public._exiger_suivi_rh()
+ RETURNS void
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+BEGIN
+  IF NOT public._est_suivi_rh() THEN
+    RAISE EXCEPTION 'Accès réservé au suivi RH' USING ERRCODE = '42501';
   END IF;
 END;
 $function$;

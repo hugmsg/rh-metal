@@ -717,7 +717,7 @@ CREATE OR REPLACE FUNCTION public.supprimer_conge_rh(p_id uuid, p_motif text DEF
 AS $function$
 DECLARE c public.conges%ROWTYPE;
 BEGIN
-  PERFORM public._exiger_admin_rh();
+  PERFORM public._exiger_suivi_rh();
   SELECT * INTO c FROM public.conges WHERE id = p_id;
   IF NOT FOUND THEN
     RETURN jsonb_build_object('ok', false, 'message', 'Congé introuvable.');
@@ -862,7 +862,7 @@ CREATE OR REPLACE FUNCTION public.upsert_conge_rh(p_id uuid, p_employe_id uuid, 
 AS $function$
 DECLARE v_id uuid; v_old public.conges%ROWTYPE; v_txt text;
 BEGIN
-  PERFORM public._exiger_admin_rh();
+  PERFORM public._exiger_suivi_rh();
   IF p_employe_id IS NULL THEN
     RETURN jsonb_build_object('ok', false, 'message', 'Salarié requis.');
   END IF;
