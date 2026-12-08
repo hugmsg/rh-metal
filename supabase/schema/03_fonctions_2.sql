@@ -614,21 +614,19 @@ BEGIN
   IF coalesce(trim(p_motif), '') = '' THEN
     RETURN jsonb_build_object('ok', false, 'message', 'Le motif est obligatoire.');
   END IF;
-  SELECT id, prenom, nom, is_rh_admin, is_rh_lecteur, auth_user_id, supprime INTO e FROM public.employes WHERE id = p_employe_id FOR UPDATE;
+  SELECT id, prenom, nom, is_rh_lecteur, auth_user_id_suivi, email_pro, supprime INTO e FROM public.employes WHERE id = p_employe_id FOR UPDATE;
   IF e.id IS NULL OR e.supprime THEN
     RETURN jsonb_build_object('ok', false, 'message', 'Salarié introuvable.');
   END IF;
   IF e.is_rh_lecteur = p_lecteur THEN
     RETURN jsonb_build_object('ok', false, 'message', CASE WHEN p_lecteur THEN 'A déjà l''accès Consultation RH.' ELSE 'N''a pas l''accès Consultation RH.' END);
   END IF;
-  IF p_lecteur AND e.is_rh_admin THEN
-    RETURN jsonb_build_object('ok', false, 'message', 'Déjà administrateur RH : il voit déjà tout.');
-  END IF;
-  IF p_lecteur AND e.auth_user_id IS NULL THEN
-    RETURN jsonb_build_object('ok', false, 'message', 'Pas de compte de connexion : active d''abord l''accès portail dans sa fiche.');
+  IF p_lecteur AND e.auth_user_id_suivi IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'message', 'Pas encore de compte pro : il est créé avec l''e-mail pro au moment de donner l''accès.');
   END IF;
   PERFORM public._journal(p_employe_id,
-    CASE WHEN p_lecteur THEN 'Accès Consultation RH accordé à ' ELSE 'Accès Consultation RH retiré à ' END || e.prenom || ' ' || e.nom, p_motif);
+    CASE WHEN p_lecteur THEN 'Accès Consultation RH accordé à ' || e.prenom || ' ' || e.nom || ' (compte pro ' || coalesce(e.email_pro, '?') || ')'
+         ELSE 'Accès Consultation RH retiré à ' || e.prenom || ' ' || e.nom END, p_motif);
   UPDATE public.employes SET is_rh_lecteur = p_lecteur, updated_at = now() WHERE id = p_employe_id;
   RETURN jsonb_build_object('ok', true);
 END;
@@ -1212,10 +1210,11 @@ BEGIN
              'id', e.id, 'nom', e.nom, 'prenom', e.prenom, 'is_rh_admin', e.is_rh_admin,
              'is_rh_lecteur', e.is_rh_lecteur,
              'compte', e.auth_user_id IS NOT NULL, 'moi', e.auth_user_id = auth.uid(),
+             'compte_pro', e.auth_user_id_suivi IS NOT NULL, 'email_pro', e.email_pro,
              'date_sortie', e.date_sortie)
            ORDER BY e.is_rh_admin DESC, e.nom, e.prenom)
     FROM public.employes e
-    WHERE e.supprime = false AND (e.is_rh_admin OR e.is_rh_lecteur OR e.auth_user_id IS NOT NULL)), '[]'::jsonb);
+    WHERE e.supprime = false AND (e.is_rh_admin OR e.is_rh_lecteur OR e.auth_user_id IS NOT NULL OR e.auth_user_id_suivi IS NOT NULL)), '[]'::jsonb);
 END;
 $function$;
 
@@ -1364,7 +1363,18 @@ AS $function$
 DECLARE
   v_employe record;
 BEGIN
-  SELECT id, nom, prenom, is_rh_admin, is_rh_lecteur, date_entree, date_sortie INTO v_employe
+  SELECT id, nom, prenom, date_entree INTO v_employe
+  FROM employes WHERE auth_user_id_suivi = auth.uid() AND supprime = false;
+  IF v_employe.id IS NOT NULL THEN
+    IF NOT public._est_suivi_rh() THEN
+      RETURN jsonb_build_object('ok', false);
+    END IF;
+    RETURN jsonb_build_object('ok', true, 'employe_id', v_employe.id, 'nom', v_employe.nom,
+      'prenom', v_employe.prenom, 'is_rh_admin', false, 'date_entree', v_employe.date_entree,
+      'is_rh_lecteur', true, 'compte', 'pro');
+  END IF;
+
+  SELECT id, nom, prenom, is_rh_admin, date_entree INTO v_employe
   FROM employes WHERE auth_user_id = auth.uid() AND supprime = false;
 
   IF v_employe.id IS NULL THEN
@@ -1373,7 +1383,7 @@ BEGIN
 
   RETURN jsonb_build_object('ok', true, 'employe_id', v_employe.id, 'nom', v_employe.nom,
     'prenom', v_employe.prenom, 'is_rh_admin', v_employe.is_rh_admin, 'date_entree', v_employe.date_entree,
-    'is_rh_lecteur', NOT v_employe.is_rh_admin AND public._est_suivi_rh());
+    'is_rh_lecteur', false, 'compte', 'perso');
 END;
 $function$;
 

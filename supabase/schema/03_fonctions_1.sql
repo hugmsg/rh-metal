@@ -39,7 +39,7 @@ CREATE OR REPLACE FUNCTION public._auteur_rh()
  STABLE SECURITY DEFINER
  SET search_path TO 'public'
 AS $function$
-  SELECT coalesce((SELECT prenom FROM public.employes WHERE auth_user_id = auth.uid() LIMIT 1), 'admin');
+  SELECT coalesce((SELECT prenom FROM public.employes WHERE auth_user_id = auth.uid() OR auth_user_id_suivi = auth.uid() LIMIT 1), 'admin');
 $function$;
 
 CREATE OR REPLACE FUNCTION public._commande_ot(p_code text, p_ref text)
@@ -189,8 +189,10 @@ CREATE OR REPLACE FUNCTION public._est_suivi_rh()
 AS $function$
   SELECT auth.uid() IS NOT NULL AND EXISTS (
     SELECT 1 FROM public.employes
-    WHERE auth_user_id = auth.uid() AND supprime = false
-      AND (is_rh_admin OR (is_rh_lecteur AND (acces_externe OR date_sortie IS NULL OR date_sortie >= (now() AT TIME ZONE 'Europe/Paris')::date))));
+    WHERE supprime = false
+      AND ((auth_user_id = auth.uid() AND is_rh_admin)
+        OR (auth_user_id_suivi = auth.uid() AND is_rh_lecteur
+            AND (acces_externe OR date_sortie IS NULL OR date_sortie >= (now() AT TIME ZONE 'Europe/Paris')::date))));
 $function$;
 
 CREATE OR REPLACE FUNCTION public._exiger_admin_rh()

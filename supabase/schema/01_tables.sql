@@ -190,7 +190,10 @@ CREATE TABLE public.employes (
   is_rh_admin boolean DEFAULT false NOT NULL,
   acces_externe boolean DEFAULT false NOT NULL,
   is_rh_lecteur boolean DEFAULT false NOT NULL,
+  auth_user_id_suivi uuid,
+  email_pro text,
   CONSTRAINT employes_auth_user_id_key UNIQUE (auth_user_id),
+  CONSTRAINT employes_auth_user_id_suivi_key UNIQUE (auth_user_id_suivi),
   CONSTRAINT employes_nfc_uid_key UNIQUE (nfc_uid),
   CONSTRAINT employes_pkey PRIMARY KEY (id),
   CONSTRAINT employes_classe_num_check CHECK (((classe_num >= 1) AND (classe_num <= 18)))
