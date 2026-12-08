@@ -402,7 +402,8 @@ function taGo(patch) { Object.assign(TA, patch); taRender(); }
 function taRender() {
   const root = document.getElementById('ta-root');
   if (!root || !TA.loaded) return;
-  const tabs = [['today', 'Aujourd’hui'], ['month', 'Mois'], ['close', 'Clôture paie']];
+  if (rhLecteur() && TA.tab === 'close') TA.tab = 'today';   // Consultation RH : pas de clôture paie
+  const tabs = [['today', 'Aujourd’hui'], ['month', 'Mois'], ['close', 'Clôture paie']].filter(t => !(rhLecteur() && t[0] === 'close'));
   const sub = TA.tab === 'today' ? taNowTxt() : TA.tab === 'month' ? 'contrôle du mois, salarié par salarié' : taMonthLabel(TA.mo) + ' · à faire avant l’envoi au prestataire';
   let body = '';
   try {
@@ -834,7 +835,8 @@ function taDrawerEmp(e) {
   const head = `<div class="ta-dr-head"><div><h3>${taEsc(taName(e))}</h3><div class="ta-small">${taEsc(e.poste || '—')} · contrat ${taFh(taContrat(e))} h/semaine · ${taEsc(e.type_contrat || '')}</div></div>
     <button class="btn btn-ghost btn-sm" onclick="taCloseDrawer()" aria-label="Fermer">✕</button></div>`;
   const tabs = `<div class="ta-tabs full"><button class="ta-tab${TA.empTab === 'sum' ? ' on' : ''}" onclick="TA.empTab='sum';taRenderDrawer()">Résumé</button>
-    <button class="ta-tab${TA.empTab === 'hist' ? ' on' : ''}" onclick="TA.empTab='hist';taRenderDrawer();if(!TA.empLog)taLoadEmpLog('${e.id}')">Historique des modifications</button></div>`;
+    ${rhLecteur() ? '' : `<button class="ta-tab${TA.empTab === 'hist' ? ' on' : ''}" onclick="TA.empTab='hist';taRenderDrawer();if(!TA.empLog)taLoadEmpLog('${e.id}')">Historique des modifications</button>`}</div>`;
+  if (rhLecteur()) TA.empTab = 'sum';   // Consultation RH : le journal RH reste aux admins
   if (TA.empTab === 'hist') {
     if (!TA.empLog) { taLoadEmpLog(e.id); return head + tabs + '<div class="ta-empty">Chargement…</div>'; }
     return head + tabs + `<div class="ta-card">${taJournalHtml(TA.empLog, false)}</div>`;
@@ -876,7 +878,10 @@ function taDrawerEmp(e) {
 // Prénom de l'admin connecté (résolu au démarrage par resolveRoleAndBoot), noté dans pointages.modifie_par.
 function taAuteur() { return (window._rhMoi && window._rhMoi.prenom) || 'admin'; }
 
+// Consultation RH : seuls les congés (saisie, modification) et le relevé PDF sont ouverts.
+const TA_LECTEUR_OK = ['abs', 'pdf'];
 function taOpen(kind, o) {
+  if (rhLecteur() && !TA_LECTEUR_OK.includes(kind)) { ptgToast('Réservé aux administrateurs RH'); return; }
   TA.modal = Object.assign({ kind, emp: '', motif: '' }, o || {});
   const M = TA.modal;
   if (kind === 'edit') {
@@ -1130,6 +1135,34 @@ const TA_MODALS = {
       return r;
     },
     done: M => M.clear ? 'Date de mise en service retirée' : 'Date de mise en service enregistrée',
+  },
+  lecteur: {
+    title: M => M.add ? 'Donner l’accès Consultation RH' : 'Retirer l’accès Consultation RH',
+    sub: () => 'Inscrit au journal.',
+    fields: M => {
+      const A = Array.isArray(TA.admins) ? TA.admins : [], a = A.find(x => x.id === M.emp);
+      const motif = taFIn('Motif (obligatoire)', 'motif', 'text', { full: true, ph: M.add ? 'ex : chef d’atelier, suivi des présences' : 'ex : départ, changement de poste' });
+      if (M.add) {
+        const cands = A.filter(x => !x.is_rh_admin && !x.is_rh_lecteur && x.compte);
+        if (!cands.length) return taNote('Personne ne peut encore recevoir cet accès : il faut un <b>compte de connexion</b>. Ouvre la fiche du salarié (Mon équipe), renseigne son e-mail perso puis clique sur « Activer l’accès portail ».', 'warn');
+        return taFSel('Salarié (compte de connexion lié)', 'emp', cands.map(x => [x.id, x.prenom + ' ' + x.nom]), true)
+          + taNote('Il verra l’onglet Temps & absences de tout le monde (présents, pointages, heures, heures sup, congés, soldes) et pourra saisir ou modifier des congés. Il ne verra ni salaire, ni contrat, ni coordonnées, et ne pourra ni corriger un pointage ni verrouiller ou exporter la paie.', '')
+          + motif;
+      }
+      return taNote(`<b>${taEsc(a ? a.prenom + ' ' + a.nom : '?')}</b> n’aura plus que le portail salarié (ses heures et ses congés).`, '') + motif;
+    },
+    info: M => {
+      const errs = [], A = Array.isArray(TA.admins) ? TA.admins : [];
+      if (!A.find(x => x.id === M.emp)) errs.push(M.add ? 'Choisis un salarié.' : 'Salarié introuvable.');
+      return { html: '', errs };
+    },
+    motif: () => true, save: M => M.add ? 'Donner l’accès' : 'Retirer l’accès', cls: M => M.add ? 'btn-primary' : 'btn-danger',
+    run: async M => {
+      const r = await window.SupabaseDB.rpc('definir_lecteur_rh', { p_employe_id: M.emp, p_lecteur: !!M.add, p_motif: M.motif.trim() });
+      if (!r.error && r.data && r.data.ok) { TA.admins = null; taRenderSettings(); }
+      return r;
+    },
+    done: M => M.add ? 'Accès Consultation RH donné' : 'Accès Consultation RH retiré',
   },
   admin: {
     title: M => M.add ? 'Ajouter un administrateur RH' : 'Retirer un administrateur RH',
@@ -1408,6 +1441,7 @@ async function taRenderSettings() {
     <div class="ta-set-grid">
       ${debCard}
       ${taAdminCard()}
+      ${taLecteurCard()}
       <div><div class="ta-label">Semaines à cheval sur deux mois</div><div class="ta-small" style="margin-bottom:8px">Le mois où sont payées les heures sup d’une semaine qui commence dans un mois et finit dans le suivant.</div>
         ${radio('fin', 'Mois de fin de semaine (par défaut)', 'ex. lundi 28 sept. → vendredi 2 oct. : heures sup payées en octobre')}
         ${radio('debut', 'Mois de début de semaine', 'ex. lundi 28 sept. → vendredi 2 oct. : heures sup payées en septembre')}</div>
@@ -1499,6 +1533,23 @@ function taAdminCard() {
     <div class="ta-row" style="gap:6px;margin-top:8px;justify-content:flex-start">
       <button class="btn btn-ghost btn-sm" onclick="taOpen('admin',{add:true,ok:false})">Ajouter un administrateur…</button></div>
     ${cands ? '' : '<div class="ta-small" style="margin-top:6px">Pour ajouter quelqu’un, active d’abord son accès portail dans sa fiche salarié (compte de connexion).</div>'}</div>`;
+}
+
+// Consultation RH (2026-12-08) : même liste que les admins (get_admins_rh renvoie is_rh_lecteur).
+function taLecteurCard() {
+  const A = TA.admins;
+  const head = `<div class="ta-label">Consultation RH</div>
+    <div class="ta-small" style="margin-bottom:8px">Temps & absences seulement : présents, pointages, heures, congés (saisie des congés possible). Aucun salaire, contrat ni coordonnée.</div>`;
+  if (!A || A.err) return `<div>${head}<div class="ta-small">${A ? taNote('Chargement impossible : ' + taEsc(A.err), 'bad') : 'Chargement…'}</div></div>`;
+  const today = taToday();
+  const rows = A.filter(a => a.is_rh_lecteur && !a.is_rh_admin).map(a => {
+    const tags = [!a.compte ? 'pas de compte lié' : '', a.date_sortie && a.date_sortie < today ? 'hors effectif' : ''].filter(Boolean).join(' · ');
+    return `<div class="ta-row ta-holrow"><span><b>${taEsc(a.prenom)} ${taEsc(a.nom)}</b>${tags ? ` <span class="ta-small">${taEsc(tags)}</span>` : ''}</span>
+      <button class="btn btn-ghost btn-xs" onclick="taOpen('lecteur',{emp:'${a.id}',add:false})">Retirer…</button></div>`;
+  }).join('');
+  return `<div>${head}<div class="ta-hols">${rows || '<div class="ta-small">Personne pour l’instant.</div>'}</div>
+    <div class="ta-row" style="gap:6px;margin-top:8px;justify-content:flex-start">
+      <button class="btn btn-ghost btn-sm" onclick="taOpen('lecteur',{add:true})">Donner l’accès…</button></div></div>`;
 }
 
 async function taSaveCfg(patch) {

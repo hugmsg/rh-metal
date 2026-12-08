@@ -167,3 +167,32 @@ table.ta-table{width:100%;min-width:0;border-collapse:collapse;font-size:13px}
   .ta-tab{padding:0 10px}
 }
 .ta-alert.info{background:rgba(59,130,246,.08);border-color:rgba(59,130,246,.35)}
+
+/* ── Consultation RH (2026-12-08) : Temps & absences seulement, congés modifiables, rien d'autre.
+   Le serveur refuse de toute façon ces actions ; ici on ne fait que masquer les boutons. ── */
+body.rh-lecteur .nav-btn:not([data-tab="temps"]),
+body.rh-lecteur .bnav-btn:not([data-tab="temps"]),
+body.rh-lecteur #alert-badge, body.rh-lecteur #ok-badge,
+body.rh-lecteur .header-right [onclick^="exportCSV"],
+body.rh-lecteur .header-right [onclick^="openModal"],
+body.rh-lecteur #ta-root [onclick^="taOpen('punch'"],
+body.rh-lecteur #ta-root [onclick^="taOpen('edit'"],
+body.rh-lecteur #ta-root [onclick^="taOpen('cancelP'"],
+body.rh-lecteur #ta-root [onclick^="taOpen('lockWeek'"],
+body.rh-lecteur #ta-root [onclick^="taOpen('unlockWeek'"],
+body.rh-lecteur #ta-root [onclick^="taOpen('lockMonth'"],
+body.rh-lecteur #ta-root [onclick^="taOpen('unlockMonth'"],
+body.rh-lecteur #ta-root [onclick^="taOpen('cpAdj'"],
+body.rh-lecteur #ta-root [onclick^="taGo({tab:'close'"],
+body.rh-lecteur #ta-root [onclick^="taDraftStart"],
+body.rh-lecteur #ta-root [onclick^="taDraftSave"],
+body.rh-lecteur #ta-root [onclick^="taDelCorr"],
+body.rh-lecteur #ta-root [onclick^="taDownloadCsv"],
+body.rh-lecteur #ta-drawer [onclick^="taOpen('punch'"],
+body.rh-lecteur #ta-drawer [onclick^="taOpen('edit'"],
+body.rh-lecteur #ta-drawer [onclick^="taOpen('cancelP'"],
+body.rh-lecteur #ta-drawer [onclick^="taOpen('unlockWeek'"],
+body.rh-lecteur #ta-drawer [onclick^="taOpen('cpAdj'"],
+body.rh-lecteur #ta-drawer [onclick^="taDraftStart"],
+body.rh-lecteur #ta-drawer [onclick^="taDraftSave"],
+body.rh-lecteur #ta-drawer [onclick^="taDelCorr"] { display: none !important; }

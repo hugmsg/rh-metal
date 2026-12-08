@@ -177,6 +177,12 @@ let unlinkedPtgAccounts = [];
 async function syncEmployeesFromSupabase(opts = {}) {
   const db = window.SupabaseDB;
   if (!db) return;
+  if (rhLecteur()) {   // Consultation RH : liste sans aucune donnée de paie, jamais enregistrée sur le poste
+    const r = await db.rpc('get_employes_suivi_rh');
+    if (r.error) { if (!opts.silent) ptgToast('⚠ Chargement Supabase échoué : ' + r.error.message); return; }
+    employees = (r.data || []).map(mapSupabaseRowToEmployee);
+    return;
+  }
   const { data, error } = await db.rpc('get_employes_rh');
   if (error) {
     if (!opts.silent) ptgToast('⚠ Chargement Supabase échoué : ' + error.message);
@@ -1971,6 +1977,7 @@ function showTab(id) {
   // profondeur en plus du masquage de la nav (voir applyKioskMode) — bloque
   // aussi un changement d'onglet forcé depuis la console navigateur.
   if (KIOSK_MODE && id !== 'pointage') id = 'pointage';
+  if (rhLecteur() && id !== 'temps') id = 'temps';   // Consultation RH : Temps & absences seulement
   document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));
   document.querySelectorAll('[data-tab]').forEach(b=>b.classList.remove('active'));
   document.getElementById('tab-'+id).classList.add('active');
@@ -2783,7 +2790,28 @@ async function resolveRoleAndBoot() {
   const { data, error } = await db.rpc('get_mon_role_rh');
   if (error || !data?.ok) { showAuthView('denied'); return; }
   if (data.is_rh_admin) { window._rhMoi = data; bootAppUnlocked(); return; }
+  if (data.is_rh_lecteur) { window._rhMoi = data; bootSuiviRh(); return; }
   bootPortalSalarie(data);
+}
+
+// ═══════════════════════════════════════════
+// CONSULTATION RH (2026-12-08) — accès non admin donné par un admin (onglet Paramètres
+// › Temps & absences › Consultation RH, RPC definir_lecteur_rh). Ne voit que Temps & absences
+// (présents, pointages, heures, congés, soldes) et peut saisir des congés. Aucune donnée de
+// paie : la liste des salariés vient de get_employes_suivi_rh (sans taux, classe, coordonnées),
+// rien n'est lu ni écrit dans le stockage local (données d'un admin sur le même poste).
+// Le serveur refuse le reste (RLS + _exiger_admin_rh) ; l'écran ne fait que masquer.
+// ═══════════════════════════════════════════
+function rhLecteur() { return !!(window._rhMoi && window._rhMoi.is_rh_lecteur && !window._rhMoi.is_rh_admin); }
+
+async function bootSuiviRh() {
+  const gate = document.getElementById('auth-gate');
+  if (gate) gate.style.display = 'none';
+  document.body.classList.remove('auth-pending');
+  document.body.classList.add('rh-lecteur');
+  employees = [];
+  await syncEmployeesFromSupabase({ silent: true });
+  showTab('temps');
 }
 
 // ═══════════════════════════════════════════
@@ -3009,7 +3037,8 @@ function bootAppUnlocked() {
     subscribeEmployesChanges();
   }
   document.body.classList.toggle('kiosk-mode', KIOSK_MODE);
-  if (KIOSK_MODE) showTab('pointage');
+  // 2026-12-08 : Temps & absences s'ouvre en premier (demande de Hugo, suivi de l'atelier)
+  showTab(KIOSK_MODE ? 'pointage' : 'temps');
 }
 
 // ═══════════════════════════════════════════
