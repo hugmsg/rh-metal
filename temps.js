@@ -1143,26 +1143,39 @@ const TA_MODALS = {
       const A = Array.isArray(TA.admins) ? TA.admins : [], a = A.find(x => x.id === M.emp);
       const motif = taFIn('Motif (obligatoire)', 'motif', 'text', { full: true, ph: M.add ? 'ex : chef d’atelier, suivi des présences' : 'ex : départ, changement de poste' });
       if (M.add) {
-        const cands = A.filter(x => !x.is_rh_admin && !x.is_rh_lecteur && x.compte);
-        if (!cands.length) return taNote('Personne ne peut encore recevoir cet accès : il faut un <b>compte de connexion</b>. Ouvre la fiche du salarié (Mon équipe), renseigne son e-mail perso puis clique sur « Activer l’accès portail ».', 'warn');
-        return taFSel('Salarié (compte de connexion lié)', 'emp', cands.map(x => [x.id, x.prenom + ' ' + x.nom]), true)
-          + taNote('Il verra l’onglet Temps & absences de tout le monde (présents, pointages, heures, heures sup, congés, soldes) et pourra saisir ou modifier des congés. Il ne verra ni salaire, ni contrat, ni coordonnées, et ne pourra ni corriger un pointage ni verrouiller ou exporter la paie.', '')
+        const cands = taLecteurCands();
+        if (!cands.length) return taNote('Aucun salarié à qui donner cet accès.', 'warn');
+        const pro = a && a.compte_pro;
+        return taFSel('Salarié', 'emp', cands.map(x => [x.id, x.prenom + ' ' + x.nom]), true)
+          + (pro ? taNote(`Compte pro déjà créé : <b>${taEsc(a.email_pro || '')}</b>.`, '')
+                 : taFIn('E-mail pro (connexion au suivi)', 'email', 'email', { full: true, ph: 'prenom.nom@sonotrad.fr' }))
+          + taNote('Il se connectera à rh-metal avec cette adresse pro (une invitation part dessus pour choisir son mot de passe). Son adresse perso reste pour son portail salarié. Il verra l’onglet Temps & absences de tout le monde (présents, pointages, heures, heures sup, congés, soldes) et pourra saisir ou modifier des congés ; ni salaire, ni contrat, ni coordonnées, ni correction de pointage, ni clôture de paie.', '')
           + motif;
       }
       return taNote(`<b>${taEsc(a ? a.prenom + ' ' + a.nom : '?')}</b> n’aura plus que le portail salarié (ses heures et ses congés).`, '') + motif;
     },
     info: M => {
-      const errs = [], A = Array.isArray(TA.admins) ? TA.admins : [];
-      if (!A.find(x => x.id === M.emp)) errs.push(M.add ? 'Choisis un salarié.' : 'Salarié introuvable.');
+      const errs = [], A = Array.isArray(TA.admins) ? TA.admins : [], a = A.find(x => x.id === M.emp);
+      if (M.add) {
+        if (!taLecteurCands().some(x => x.id === M.emp)) errs.push('Choisis un salarié.');
+        else if (!(a && a.compte_pro) && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(M.email || '').trim())) errs.push('Indique son e-mail pro.');
+      } else if (!a) errs.push('Salarié introuvable.');
       return { html: '', errs };
     },
-    motif: () => true, save: M => M.add ? 'Donner l’accès' : 'Retirer l’accès', cls: M => M.add ? 'btn-primary' : 'btn-danger',
+    motif: () => true, save: M => M.add ? 'Créer le compte et donner l’accès' : 'Retirer l’accès', cls: M => M.add ? 'btn-primary' : 'btn-danger',
     run: async M => {
+      if (M.add) {   // 1. compte pro (invitation sur l'adresse pro), s'il n'existe pas encore
+        const a = (TA.admins || []).find(x => x.id === M.emp);
+        if (!(a && a.compte_pro)) {
+          const inv = await taActiverComptePro(M.emp, String(M.email || '').trim());
+          if (!inv.ok) return { data: { ok: false, message: inv.message } };
+        }
+      }
       const r = await window.SupabaseDB.rpc('definir_lecteur_rh', { p_employe_id: M.emp, p_lecteur: !!M.add, p_motif: M.motif.trim() });
       if (!r.error && r.data && r.data.ok) { TA.admins = null; taRenderSettings(); }
       return r;
     },
-    done: M => M.add ? 'Accès Consultation RH donné' : 'Accès Consultation RH retiré',
+    done: M => M.add ? 'Accès donné — invitation envoyée sur l’adresse pro' : 'Accès Consultation RH retiré',
   },
   admin: {
     title: M => M.add ? 'Ajouter un administrateur RH' : 'Retirer un administrateur RH',
@@ -1535,15 +1548,36 @@ function taAdminCard() {
     ${cands ? '' : '<div class="ta-small" style="margin-top:6px">Pour ajouter quelqu’un, active d’abord son accès portail dans sa fiche salarié (compte de connexion).</div>'}</div>`;
 }
 
-// Consultation RH (2026-12-08) : même liste que les admins (get_admins_rh renvoie is_rh_lecteur).
+// Consultation RH (2026-12-08) : même liste que les admins (get_admins_rh renvoie is_rh_lecteur,
+// compte_pro, email_pro). Le compte de suivi est un compte PRO, distinct du portail perso.
+function taLecteurCands() {
+  const A = Array.isArray(TA.admins) ? TA.admins : [], today = taToday();
+  const deja = new Set(A.filter(x => x.is_rh_lecteur).map(x => x.id));
+  return (employees || []).filter(e => !deja.has(e.id) && (!e.date_sortie || e.date_sortie >= today || e.acces_externe))
+    .map(e => ({ id: e.id, prenom: e.prenom, nom: e.nom }));
+}
+async function taActiverComptePro(empId, email) {
+  const db = window.SupabaseDB;
+  const { data: { session } } = await db.auth.getSession();
+  if (!session) return { ok: false, message: 'Session expirée : reconnecte-toi.' };
+  try {
+    const resp = await fetch(`${SUPABASE_URL}/functions/v1/activer-suivi-rh`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${session.access_token}`, 'apikey': SUPABASE_ANON_KEY },
+      body: JSON.stringify({ employe_id: empId, email }),
+    });
+    const r = await resp.json();
+    return r && r.ok ? { ok: true } : { ok: false, message: (r && r.message) || 'Création du compte pro impossible.' };
+  } catch (e) { return { ok: false, message: 'Erreur réseau : ' + e.message }; }
+}
 function taLecteurCard() {
   const A = TA.admins;
   const head = `<div class="ta-label">Consultation RH</div>
-    <div class="ta-small" style="margin-bottom:8px">Temps & absences seulement : présents, pointages, heures, congés (saisie des congés possible). Aucun salaire, contrat ni coordonnée.</div>`;
+    <div class="ta-small" style="margin-bottom:8px">Temps & absences seulement : présents, pointages, heures, congés (saisie des congés possible). Aucun salaire, contrat ni coordonnée. Connexion avec l’<b>e-mail pro</b> ; l’adresse perso reste pour le portail salarié.</div>`;
   if (!A || A.err) return `<div>${head}<div class="ta-small">${A ? taNote('Chargement impossible : ' + taEsc(A.err), 'bad') : 'Chargement…'}</div></div>`;
   const today = taToday();
   const rows = A.filter(a => a.is_rh_lecteur && !a.is_rh_admin).map(a => {
-    const tags = [!a.compte ? 'pas de compte lié' : '', a.date_sortie && a.date_sortie < today ? 'hors effectif' : ''].filter(Boolean).join(' · ');
+    const tags = [a.email_pro || (a.compte_pro ? '' : 'pas de compte pro'), a.date_sortie && a.date_sortie < today ? 'hors effectif' : ''].filter(Boolean).join(' · ');
     return `<div class="ta-row ta-holrow"><span><b>${taEsc(a.prenom)} ${taEsc(a.nom)}</b>${tags ? ` <span class="ta-small">${taEsc(tags)}</span>` : ''}</span>
       <button class="btn btn-ghost btn-xs" onclick="taOpen('lecteur',{emp:'${a.id}',add:false})">Retirer…</button></div>`;
   }).join('');
