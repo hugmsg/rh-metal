@@ -1,3 +1,10 @@
+CREATE TABLE public.badges_inconnus (
+  uid text NOT NULL,
+  vu_le timestamp with time zone DEFAULT now() NOT NULL,
+  CONSTRAINT badges_inconnus_pkey PRIMARY KEY (uid)
+);
+ALTER TABLE public.badges_inconnus ENABLE ROW LEVEL SECURITY;
+
 CREATE TABLE public.chiffrages (
   id bigint DEFAULT nextval('chiffrages_id_seq'::regclass) NOT NULL,
   numero text NOT NULL,

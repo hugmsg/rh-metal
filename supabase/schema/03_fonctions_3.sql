@@ -1101,6 +1101,10 @@ BEGIN
     AND nfc_uid = p_uid
   LIMIT 1;
   IF NOT FOUND THEN
+    -- Gardé pour l'association depuis rh-metal (badges_inconnus, 2026-12-08)
+    INSERT INTO badges_inconnus (uid, vu_le) VALUES (left(trim(p_uid), 64), now())
+      ON CONFLICT (uid) DO UPDATE SET vu_le = excluded.vu_le;
+    DELETE FROM badges_inconnus WHERE vu_le < now() - interval '1 day';
     RETURN jsonb_build_object('ok', false, 'message', 'Badge non reconnu.');
   END IF;
 

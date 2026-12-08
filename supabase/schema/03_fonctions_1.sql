@@ -1187,6 +1187,7 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'message', 'Salarié introuvable.');
   END IF;
 
+  DELETE FROM badges_inconnus WHERE uid = p_uid;
   RETURN jsonb_build_object('ok', true);
 END;
 $function$;

@@ -623,6 +623,20 @@ BEGIN
 END;
 $function$;
 
+CREATE OR REPLACE FUNCTION public.dernier_badge_inconnu()
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE r badges_inconnus%ROWTYPE;
+BEGIN
+  PERFORM public._exiger_admin_rh();
+  SELECT * INTO r FROM badges_inconnus ORDER BY vu_le DESC LIMIT 1;
+  RETURN jsonb_build_object('uid', r.uid, 'vu_le', r.vu_le, 'maintenant', now());
+END;
+$function$;
+
 CREATE OR REPLACE FUNCTION public.detecter_anomalies_oubli_sortie()
  RETURNS integer
  LANGUAGE plpgsql
