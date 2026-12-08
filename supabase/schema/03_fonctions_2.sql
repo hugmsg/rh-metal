@@ -983,6 +983,151 @@ AS $function$
     FROM unnest(coalesce(p_numeros, '{}'::text[])) WITH ORDINALITY AS n(numero, ord);
 $function$;
 
+CREATE OR REPLACE FUNCTION public.facturation_importer_ebp(p_lignes jsonb, p_fichier text, p_par text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  l jsonb;
+  v_code text; v_num text; v_date date; v_ht numeric;
+  v_lues int := 0; v_nouv int := 0; v_sans int := 0; n int;
+BEGIN
+  IF jsonb_typeof(p_lignes) <> 'array' THEN RETURN jsonb_build_object('ok', false, 'message', 'Lignes manquantes'); END IF;
+  FOR l IN SELECT * FROM jsonb_array_elements(p_lignes) LOOP
+    v_num := btrim(coalesce(l->>'numero', ''));
+    CONTINUE WHEN v_num = '';
+    v_lues := v_lues + 1;
+    v_code := nullif(upper(btrim(coalesce(l->>'code', ''))), '');
+    BEGIN v_date := nullif(btrim(coalesce(l->>'date', '')), '')::date; EXCEPTION WHEN others THEN v_date := NULL; END;
+    BEGIN v_ht := nullif(btrim(coalesce(l->>'ht', '')), '')::numeric; EXCEPTION WHEN others THEN v_ht := NULL; END;
+    INSERT INTO factures_ebp (numero, date_facture, total_ht, code_module, code_interne, commande, affaire, code_planning, importe_par)
+    VALUES (v_num, v_date, v_ht, btrim(coalesce(l->>'module', '')), nullif(btrim(coalesce(l->>'interne', '')), ''),
+            nullif(btrim(coalesce(l->>'commande', '')), ''), nullif(btrim(coalesce(l->>'affaire', '')), ''), v_code, p_par)
+    ON CONFLICT (numero, code_module) DO UPDATE
+      SET date_facture = EXCLUDED.date_facture, total_ht = EXCLUDED.total_ht, code_interne = EXCLUDED.code_interne,
+          commande = EXCLUDED.commande, affaire = EXCLUDED.affaire,
+          code_planning = coalesce(EXCLUDED.code_planning, factures_ebp.code_planning);
+    IF v_code IS NULL THEN
+      IF NOT EXISTS (SELECT 1 FROM factures_ebp WHERE numero = v_num AND code_module = btrim(coalesce(l->>'module', '')) AND code_planning IS NOT NULL)
+      THEN v_sans := v_sans + 1; END IF;
+      CONTINUE;
+    END IF;
+    INSERT INTO facturation_modules AS m (code_planning, statut, facture_numero, facture_date, facture_ht, commande, source, maj_par)
+    VALUES (v_code, 'facture', v_num, v_date, v_ht, nullif(btrim(coalesce(l->>'commande', '')), ''), 'ebp', p_par)
+    ON CONFLICT (code_planning) DO UPDATE
+      SET statut = 'facture', facture_numero = EXCLUDED.facture_numero, facture_date = EXCLUDED.facture_date,
+          facture_ht = EXCLUDED.facture_ht, commande = EXCLUDED.commande, motif = NULL, source = 'ebp',
+          maj_par = EXCLUDED.maj_par, maj_le = now()
+      WHERE m.source <> 'ebp' OR m.statut <> 'facture';
+    GET DIAGNOSTICS n = ROW_COUNT;
+    v_nouv := v_nouv + n;
+  END LOOP;
+  INSERT INTO facturation_imports (genre, fichier, nb_lues, nb_nouveaux, nb_sans_module, par)
+  VALUES ('ebp', p_fichier, v_lues, v_nouv, v_sans, p_par);
+  RETURN jsonb_build_object('ok', true, 'lues', v_lues, 'nouveaux', v_nouv, 'sans_module', v_sans);
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.facturation_importer_matrice(p_lignes jsonb, p_fichier text, p_par text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_lues int; v_nouv int;
+BEGIN
+  IF jsonb_typeof(p_lignes) <> 'array' THEN RETURN jsonb_build_object('ok', false, 'message', 'Lignes manquantes'); END IF;
+  SELECT count(*) INTO v_lues FROM jsonb_array_elements(p_lignes) l WHERE btrim(coalesce(l->>'code', '')) <> '';
+  WITH src AS (
+    SELECT DISTINCT ON (upper(btrim(l->>'code'))) upper(btrim(l->>'code')) AS code,
+           nullif(btrim(coalesce(l->>'numero', '')), '') AS numero,
+           CASE WHEN btrim(coalesce(l->>'ht', '')) ~ '^-?\d+(\.\d+)?$' THEN (l->>'ht')::numeric END AS ht
+      FROM jsonb_array_elements(p_lignes) l
+     WHERE btrim(coalesce(l->>'code', '')) <> ''
+     ORDER BY upper(btrim(l->>'code')), (nullif(btrim(coalesce(l->>'numero', '')), '') IS NULL)
+  ), ins AS (
+    INSERT INTO facturation_modules (code_planning, statut, facture_numero, facture_ht, source, maj_par)
+    SELECT code, 'facture', numero, ht, 'matrice', p_par FROM src
+    ON CONFLICT (code_planning) DO NOTHING
+    RETURNING 1
+  )
+  SELECT count(*) INTO v_nouv FROM ins;
+  INSERT INTO facturation_imports (genre, fichier, nb_lues, nb_nouveaux, par) VALUES ('matrice', p_fichier, v_lues, v_nouv, p_par);
+  RETURN jsonb_build_object('ok', true, 'lues', v_lues, 'nouveaux', v_nouv);
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.facturation_liste()
+ RETURNS jsonb
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+  SELECT jsonb_build_object(
+    'modules', coalesce((SELECT jsonb_agg(jsonb_build_object(
+        'code', m.code_planning, 'statut', m.statut, 'numero', m.facture_numero, 'date', m.facture_date,
+        'ht', m.facture_ht, 'commande', m.commande, 'motif', m.motif, 'source', m.source,
+        'par', m.maj_par, 'le', m.maj_le)) FROM facturation_modules m), '[]'::jsonb),
+    'sans_module', coalesce((SELECT jsonb_agg(jsonb_build_object(
+        'numero', f.numero, 'date', f.date_facture, 'ht', f.total_ht, 'module', f.code_module,
+        'commande', f.commande, 'affaire', f.affaire) ORDER BY f.date_facture DESC, f.numero DESC)
+        FROM factures_ebp f WHERE f.code_planning IS NULL), '[]'::jsonb),
+    'imports', coalesce((SELECT jsonb_agg(to_jsonb(i) ORDER BY i.le DESC) FROM (
+        SELECT DISTINCT ON (genre) genre, fichier, nb_lues, nb_nouveaux, nb_sans_module, par, le
+          FROM facturation_imports ORDER BY genre, le DESC) i), '[]'::jsonb)
+  );
+$function$;
+
+CREATE OR REPLACE FUNCTION public.facturation_maj(p_code text, p jsonb, p_par text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_code text := upper(btrim(coalesce(p_code, '')));
+  v_statut text := btrim(coalesce(p->>'statut', ''));
+  v_num text := nullif(btrim(coalesce(p->>'numero', '')), '');
+  v_motif text := nullif(btrim(coalesce(p->>'motif', '')), '');
+  v_date date; v_ht numeric;
+  v_row facturation_modules;
+BEGIN
+  IF v_code = '' THEN RETURN jsonb_build_object('ok', false, 'message', 'Code manquant'); END IF;
+  IF v_statut = 'auto' THEN
+    DELETE FROM facturation_modules WHERE code_planning = v_code;
+    RETURN jsonb_build_object('ok', true, 'module', NULL);
+  END IF;
+  IF v_statut NOT IN ('facture', 'non_facture', 'a_facturer') THEN
+    RETURN jsonb_build_object('ok', false, 'message', 'Statut inconnu : ' || v_statut);
+  END IF;
+  IF v_statut = 'facture' AND v_num IS NULL THEN RETURN jsonb_build_object('ok', false, 'message', 'N° de facture manquant'); END IF;
+  IF v_statut = 'non_facture' AND v_motif IS NULL THEN RETURN jsonb_build_object('ok', false, 'message', 'Motif manquant'); END IF;
+  BEGIN
+    v_date := nullif(btrim(coalesce(p->>'date', '')), '')::date;
+    v_ht := nullif(btrim(coalesce(p->>'ht', '')), '')::numeric;
+  EXCEPTION WHEN others THEN
+    RETURN jsonb_build_object('ok', false, 'message', 'Date ou montant illisible');
+  END;
+  INSERT INTO facturation_modules (code_planning, statut, facture_numero, facture_date, facture_ht, motif, source, maj_par)
+  VALUES (v_code, v_statut,
+          CASE WHEN v_statut = 'facture' THEN v_num END, CASE WHEN v_statut = 'facture' THEN v_date END,
+          CASE WHEN v_statut = 'facture' THEN v_ht END, CASE WHEN v_statut = 'non_facture' THEN v_motif END,
+          'saisie', nullif(btrim(coalesce(p_par, '')), ''))
+  ON CONFLICT (code_planning) DO UPDATE
+    SET statut = EXCLUDED.statut, facture_numero = EXCLUDED.facture_numero, facture_date = EXCLUDED.facture_date,
+        facture_ht = EXCLUDED.facture_ht, commande = NULL, motif = EXCLUDED.motif, source = 'saisie',
+        maj_par = EXCLUDED.maj_par, maj_le = now()
+  RETURNING * INTO v_row;
+  RETURN jsonb_build_object('ok', true, 'module', jsonb_build_object(
+    'code', v_row.code_planning, 'statut', v_row.statut, 'numero', v_row.facture_numero, 'date', v_row.facture_date,
+    'ht', v_row.facture_ht, 'commande', v_row.commande, 'motif', v_row.motif, 'source', v_row.source,
+    'par', v_row.maj_par, 'le', v_row.maj_le));
+END;
+$function$;
+
 CREATE OR REPLACE FUNCTION public.get_acces_externes_rh()
  RETURNS TABLE(id uuid, nom text, prenom text, date_sortie date, contrat_en_cours boolean, compte_pwa text, compte_actif boolean, is_rh_admin boolean, accorde_le timestamp with time zone, accorde_par text, motif text)
  LANGUAGE sql

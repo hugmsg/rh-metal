@@ -214,6 +214,55 @@ CREATE TABLE public.expeditions_loxam (
   CONSTRAINT expeditions_loxam_statut_check CHECK ((statut = ANY (ARRAY['validee'::text, 'annulee'::text])))
 );
 ALTER TABLE public.expeditions_loxam ENABLE ROW LEVEL SECURITY;
+CREATE TABLE public.facturation_imports (
+  id bigint DEFAULT nextval('facturation_imports_id_seq'::regclass) NOT NULL,
+  genre text NOT NULL,
+  fichier text,
+  nb_lues integer DEFAULT 0 NOT NULL,
+  nb_nouveaux integer DEFAULT 0 NOT NULL,
+  nb_sans_module integer DEFAULT 0 NOT NULL,
+  par text,
+  le timestamp with time zone DEFAULT now() NOT NULL,
+  CONSTRAINT facturation_imports_pkey PRIMARY KEY (id),
+  CONSTRAINT facturation_imports_genre_check CHECK ((genre = ANY (ARRAY['ebp'::text, 'matrice'::text])))
+);
+ALTER TABLE public.facturation_imports ENABLE ROW LEVEL SECURITY;
+
+CREATE TABLE public.facturation_modules (
+  code_planning text NOT NULL,
+  statut text NOT NULL,
+  facture_numero text,
+  facture_date date,
+  facture_ht numeric(12,2),
+  commande text,
+  motif text,
+  source text NOT NULL,
+  maj_par text,
+  maj_le timestamp with time zone DEFAULT now() NOT NULL,
+  CONSTRAINT facturation_modules_pkey PRIMARY KEY (code_planning),
+  CONSTRAINT facturation_modules_code_planning_check CHECK (((code_planning = upper(btrim(code_planning))) AND (code_planning <> ''::text))),
+  CONSTRAINT facturation_modules_source_check CHECK ((source = ANY (ARRAY['ebp'::text, 'matrice'::text, 'saisie'::text]))),
+  CONSTRAINT facturation_modules_statut_check CHECK ((statut = ANY (ARRAY['facture'::text, 'non_facture'::text, 'a_facturer'::text])))
+);
+ALTER TABLE public.facturation_modules ENABLE ROW LEVEL SECURITY;
+
+CREATE TABLE public.factures_ebp (
+  id bigint DEFAULT nextval('factures_ebp_id_seq'::regclass) NOT NULL,
+  numero text NOT NULL,
+  date_facture date,
+  total_ht numeric(12,2),
+  code_module text DEFAULT ''::text NOT NULL,
+  code_interne text,
+  commande text,
+  affaire text,
+  code_planning text,
+  importe_le timestamp with time zone DEFAULT now() NOT NULL,
+  importe_par text,
+  CONSTRAINT factures_ebp_pkey PRIMARY KEY (id),
+  CONSTRAINT factures_ebp_numero_code_module_key UNIQUE (numero, code_module)
+);
+ALTER TABLE public.factures_ebp ENABLE ROW LEVEL SECURITY;
+
 CREATE TABLE public.heures_corrections (
   id uuid DEFAULT gen_random_uuid() NOT NULL,
   employe_id uuid NOT NULL,
