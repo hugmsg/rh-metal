@@ -1828,7 +1828,7 @@ function saveEmployee() {
 // ═══════════════════════════════════════════
 // BADGE NFC — association salarié <-> UID (lecteur USB clavier, voir _badgeKbd)
 // ═══════════════════════════════════════════
-const _badge = { timer: null };
+const _badge = { timer: null, poll: null };
 
 function openBadgeModal(id) {
   const emp = employees.find(e => e.id === id);
@@ -1865,18 +1865,39 @@ function _badgeRefreshStatus(emp) {
   }
 }
 
-function _badgeListen() {
+// 2026-12-08 : le lecteur est branché sur la pointeuse, pas sur le PC de l'admin. Pendant l'écoute,
+// on guette aussi le dernier badge non reconnu passé sur la pointeuse (RPC dernier_badge_inconnu,
+// table badges_inconnus remplie par pointer_par_nfc). Un lecteur branché sur ce poste marche toujours.
+async function _badgeListen() {
   _badgeStopListening();
   document.getElementById('badge-listen-btn').disabled = true;
-  _badgeZoneMsg('📡 En écoute… passez le badge sur le lecteur.');
-  _badge.timer = setTimeout(() => {
-    _badgeZoneMsg('⏱ Aucun scan détecté après 30s — réessaie.');
+  _badgeZoneMsg('📡 En écoute… passez le badge sur la pointeuse (ou sur le lecteur de ce poste).');
+  const ecoute = _badge.timer = setTimeout(() => {
+    _badgeZoneMsg('⏱ Aucun badge détecté après 30s — réessaie.');
     _badgeStopListening();
   }, 30000);
+  const db = window.SupabaseDB;
+  if (!db) return;
+  const lire = async () => {
+    const { data, error } = await db.rpc('dernier_badge_inconnu');
+    return error ? null : data;
+  };
+  const depart = await lire();
+  if (!depart || _badge.timer !== ecoute) return;
+  const avant = depart.vu_le || '';
+  const tour = async () => {
+    if (_badge.timer !== ecoute) return;
+    const d = await lire();
+    if (_badge.timer !== ecoute) return;
+    if (d && d.uid && (d.vu_le || '') !== avant) { _badgeStopListening(); associerBadgeConfirm(d.uid); return; }
+    _badge.poll = setTimeout(tour, 1500);
+  };
+  _badge.poll = setTimeout(tour, 1500);
 }
 
 function _badgeStopListening() {
   if (_badge.timer) { clearTimeout(_badge.timer); _badge.timer = null; }
+  if (_badge.poll) { clearTimeout(_badge.poll); _badge.poll = null; }
   const btn = document.getElementById('badge-listen-btn');
   if (btn) btn.disabled = false;
 }
