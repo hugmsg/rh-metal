@@ -224,7 +224,37 @@ function taSubscribe() {
   TA.channel = db.channel('ta-realtime');
   ['pointages', 'heures_corrections', 'semaines_validees'].forEach(t =>
     TA.channel.on('postgres_changes', { event: '*', schema: 'public', table: t }, later));
-  TA.channel.subscribe();
+  // 2026-12-08 : le direct décrochait au bout d'un moment (onglet en arrière-plan, PC en veille,
+  // jeton expiré) sans jamais se réabonner. On surveille l'état du canal et on le refait.
+  const ch = TA.channel;
+  ch.subscribe(status => {
+    if (TA.channel !== ch) return;
+    if (status === 'SUBSCRIBED') { if (TA._retard) { TA._retard = false; later(); } }   // rattrape ce qui a été manqué
+    else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') taResub(2000);
+  });
+  if (!TA._garde) {
+    TA._garde = true;
+    // Retour sur la fenêtre / réseau revenu : rattrapage, et réabonnement si le canal est tombé.
+    const reveil = () => { if (document.visibilityState !== 'visible') return; taVerifCanal(); later(); };
+    document.addEventListener('visibilitychange', reveil);
+    window.addEventListener('focus', reveil);
+    window.addEventListener('online', reveil);
+    setInterval(taVerifCanal, 60000);
+  }
+}
+
+function taVerifCanal() {
+  if (TA.channel && TA.channel.state !== 'joined' && TA.channel.state !== 'joining') taResub(0);
+}
+
+function taResub(delai) {
+  const db = window.SupabaseDB;
+  clearTimeout(TA._resub);
+  TA._resub = setTimeout(() => {
+    if (TA.channel) { const old = TA.channel; TA.channel = null; try { db.removeChannel(old); } catch (e) {} }
+    TA._retard = true;
+    taSubscribe();
+  }, delai);
 }
 
 // ── Calculs ─────────────────────────────────────────────────────────────────
