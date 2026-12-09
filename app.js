@@ -1119,6 +1119,7 @@ function renderScenarios() {
 function renderSettings() {
   renderLastBackupInfo();
   taRenderSettings();
+  widgetRender();
   document.getElementById('s-smic').value = settings.smic;
   document.getElementById('s-charges').value = settings.charges;
   document.getElementById('s-base-h').value = settings.baseH;
@@ -3057,3 +3058,133 @@ if ('serviceWorker' in navigator) {
       .catch(err => console.warn('[PWA] SW échec :', err));
   });
 }
+
+
+// ── Widget iPhone (Scriptable), 2026-12-09 ──────────────────────────────────
+// Le widget n'a pas de session : il présente un jeton (créé ici, affiché une seule fois,
+// seul son empreinte est gardée en base) à la RPC widget_rh, qui ne renvoie que les chiffres
+// du jour et les 4 derniers badgeages. Un jeton par admin ; en recréer un révoque l'ancien.
+let _widgetScript = '';
+async function widgetRender() {
+  const box = document.getElementById('widget-etat');
+  const db = window.SupabaseDB;
+  if (!box || !db) return;
+  if (_widgetScript) return;   // jeton tout juste créé : on garde le script affiché
+  const { data, error } = await db.rpc('etat_jeton_widget');
+  if (error) { box.textContent = 'Indisponible : ' + error.message; return; }
+  const f = t => t ? new Date(t).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : 'jamais';
+  box.innerHTML = data && data.actif
+    ? `Un widget est actif (créé le ${f(data.cree_le)}, dernière mise à jour ${f(data.dernier_usage)}).
+       <div class="eq-actions" style="justify-content:flex-start;margin-top:8px">
+         <button class="btn btn-ghost btn-sm" onclick="widgetCreer()">Recréer le script (l’ancien cesse de marcher)</button>
+         <button class="btn btn-danger btn-sm" onclick="widgetRevoquer()">Couper le widget</button></div>`
+    : `Aucun widget actif. Le widget affiche sur l’écran d’accueil de l’iPhone les présents, les absents, les « pas pointés » et les derniers badgeages (pas de salaire ni de coordonnées). Il passe par l’app gratuite Scriptable.
+       <div style="margin-top:8px"><button class="btn btn-primary btn-sm" onclick="widgetCreer()">Créer le script du widget</button></div>`;
+}
+async function widgetCreer() {
+  const db = window.SupabaseDB;
+  const { data, error } = await db.rpc('creer_jeton_widget');
+  if (error) { ptgToast('⚠ ' + error.message); return; }
+  _widgetScript = WIDGET_SCRIPT.replace('__JETON__', data).replace('__URL__', SUPABASE_URL).replace('__CLE__', SUPABASE_ANON_KEY);
+  document.getElementById('widget-etat').innerHTML = `
+    <b>Script prêt.</b> Il contient la clé de ton widget : ne le partage pas. Il ne sera plus affiché après avoir quitté cette page (il suffira d’en recréer un).
+    <ol style="margin:8px 0 8px 18px;line-height:1.6">
+      <li>Copie le script ci-dessous (et envoie-le sur ton iPhone, par ex. dans une note).</li>
+      <li>Dans Scriptable : <b>+</b>, colle le script, nomme-le « SONOTRAD RH ».</li>
+      <li>Écran d’accueil : appui long → <b>+</b> → Scriptable → taille au choix → appui sur le widget → Script : « SONOTRAD RH ».</li>
+    </ol>
+    <div class="eq-actions" style="justify-content:flex-start;margin-bottom:8px">
+      <button class="btn btn-primary btn-sm" onclick="navigator.clipboard.writeText(_widgetScript).then(()=>ptgToast('Script copié'))">Copier le script</button>
+      <button class="btn btn-ghost btn-sm" onclick="_widgetScript='';widgetRender()">J’ai fini</button></div>
+    <textarea readonly style="width:100%;height:120px;font:11px monospace;background:var(--surface2);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:8px">${_widgetScript.replace(/&/g,'&amp;').replace(/</g,'&lt;')}</textarea>`;
+}
+async function widgetRevoquer() {
+  if (!confirm('Couper le widget ? Il affichera « Jeton révoqué » sur l’iPhone.')) return;
+  const { error } = await window.SupabaseDB.rpc('revoquer_jeton_widget');
+  if (error) { ptgToast('⚠ ' + error.message); return; }
+  _widgetScript = ''; widgetRender();
+}
+const WIDGET_SCRIPT = String.raw`// SONOTRAD RH — widget Scriptable (petit, moyen, grand)
+const JETON = "__JETON__";
+const URL_RPC = "__URL__/rest/v1/rpc/widget_rh";
+const CLE = "__CLE__";
+const BLEU = new Color("#0C4EA2"), MARINE = new Color("#0A2F66"), JAUNE = new Color("#F5A800");
+const BLANC = Color.white(), CLAIR = new Color("#D9E5F7"), ROUGE = new Color("#FF8A80"), VERT = new Color("#7FE0A8");
+
+async function charger() {
+  const r = new Request(URL_RPC);
+  r.method = "POST";
+  r.headers = { "apikey": CLE, "Content-Type": "application/json" };
+  r.body = JSON.stringify({ p_jeton: JETON });
+  const d = await r.loadJSON();
+  if (d && d.message) throw new Error(d.message);
+  return d;
+}
+function txt(st, t, taille, couleur, gras) {
+  const x = st.addText(String(t));
+  x.font = gras ? Font.boldSystemFont(taille) : Font.systemFont(taille);
+  x.textColor = couleur || BLANC;
+  x.lineLimit = 1;
+  return x;
+}
+function entete(w) {
+  const h = w.addStack(); h.centerAlignContent();
+  txt(h, "SONOTRAD", 11, BLANC, true); h.addSpacer(4);
+  const p = h.addStack(); p.backgroundColor = JAUNE; p.cornerRadius = 3; p.setPadding(1, 4, 1, 4);
+  txt(p, "RH", 9, MARINE, true);
+}
+function chiffre(st, n, lib, couleur) {
+  const c = st.addStack(); c.layoutVertically();
+  txt(c, n, 20, couleur || BLANC, true); txt(c, lib, 10, CLAIR);
+}
+function fil(w, d, n) {
+  const l = (d.derniers || []).slice(0, n);
+  if (!l.length) { txt(w, "Aucun badgeage aujourd’hui", 11, CLAIR); return; }
+  for (const b of l) {
+    const r = w.addStack(); r.centerAlignContent();
+    txt(r, b.t, 12, BLANC, true); r.addSpacer(6);
+    txt(r, b.type === "ENTREE" ? "▲" : "▼", 10, b.type === "ENTREE" ? VERT : ROUGE); r.addSpacer(4);
+    txt(r, b.nom, 12, BLANC);
+    w.addSpacer(2);
+  }
+}
+
+const w = new ListWidget();
+const g = new LinearGradient(); g.colors = [BLEU, MARINE]; g.locations = [0, 1]; w.backgroundGradient = g;
+w.setPadding(12, 14, 12, 14);
+w.url = "https://rh-metal.vercel.app/";
+w.refreshAfterDate = new Date(Date.now() + 15 * 60 * 1000);
+const taille = config.widgetFamily || "medium";
+try {
+  const d = await charger();
+  entete(w); w.addSpacer(6);
+  const top = w.addStack(); top.bottomAlignContent();
+  txt(top, d.presents, 34, BLANC, true); txt(top, " / " + d.effectif, 16, CLAIR, true);
+  txt(w, "présents · " + d.badgeages + " badgeage" + (d.badgeages > 1 ? "s" : ""), 11, CLAIR);
+  if (taille === "small") {
+    w.addSpacer();
+    if (d.pas_pointe && d.ouvre) txt(w, d.pas_pointe + " pas pointé" + (d.pas_pointe > 1 ? "s" : ""), 12, JAUNE, true);
+    else txt(w, "Tout le monde est là", 11, VERT);
+  } else {
+    w.addSpacer(8);
+    if (taille === "large") {
+      const r = w.addStack();
+      chiffre(r, d.partis, "partis"); r.addSpacer();
+      chiffre(r, d.absents, "absents"); r.addSpacer();
+      chiffre(r, d.ouvre ? d.pas_pointe : 0, "pas pointés", d.pas_pointe && d.ouvre ? JAUNE : BLANC);
+      w.addSpacer(10);
+      txt(w, "DERNIERS BADGEAGES", 10, CLAIR, true); w.addSpacer(4);
+      fil(w, d, 4);
+    } else {
+      fil(w, d, 3);
+    }
+    w.addSpacer();
+  }
+  const pied = w.addStack(); pied.addSpacer(); txt(pied, "maj " + d.maj, 9, CLAIR);
+} catch (e) {
+  entete(w); w.addSpacer(6);
+  txt(w, String(e.message || e).includes("révoqué") ? "Jeton révoqué : recrée le script dans Paramètres" : "Hors ligne", 12, JAUNE, true);
+}
+if (config.runsInWidget) Script.setWidget(w); else await w["present" + (taille === "small" ? "Small" : taille === "large" ? "Large" : "Medium")]();
+Script.complete();
+`;
