@@ -3085,7 +3085,9 @@ async function widgetCreer() {
   const db = window.SupabaseDB;
   const { data, error } = await db.rpc('creer_jeton_widget');
   if (error) { ptgToast('⚠ ' + error.message); return; }
-  _widgetScript = WIDGET_SCRIPT.replace('__JETON__', data).replace('__URL__', SUPABASE_URL).replace('__CLE__', SUPABASE_ANON_KEY);
+  // Guillemets droits remplacés par des accents graves : Notes / Messages sur iPhone changent " en “ ” et
+  // cassent le script (« unexpected token ':' » sur les lignes avec https:, 09/12) ; ` n'est jamais transformé.
+  _widgetScript = WIDGET_SCRIPT.replace('__JETON__', data).replace('__URL__', SUPABASE_URL).replace('__CLE__', SUPABASE_ANON_KEY).replace(/"/g, '`');
   document.getElementById('widget-etat').innerHTML = `
     <b>Script prêt.</b> Il contient la clé de ton widget : ne le partage pas. Il ne sera plus affiché après avoir quitté cette page (il suffira d’en recréer un).
     <ol style="margin:8px 0 8px 18px;line-height:1.6">
@@ -3114,7 +3116,7 @@ const BLANC = Color.white(), CLAIR = new Color("#D9E5F7"), ROUGE = new Color("#F
 async function charger() {
   const r = new Request(URL_RPC);
   r.method = "POST";
-  r.headers = { "apikey": CLE, "Content-Type": "application/json" };
+  const h = {}; h["apikey"] = CLE; h["Content-Type"] = "application/json"; r.headers = h;
   r.body = JSON.stringify({ p_jeton: JETON });
   const d = await r.loadJSON();
   if (d && d.message) throw new Error(d.message);
