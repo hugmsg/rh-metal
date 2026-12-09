@@ -6,8 +6,8 @@
 <title>Tableau de Bord RH — Convention Métallurgie</title>
 <!-- PWA -->
 <link rel="manifest" href="manifest.json">
-<link rel="apple-touch-icon" href="icon.svg">
-<meta name="theme-color" content="#7c6cf8">
+<link rel="apple-touch-icon" href="marque/icone-180.png">
+<meta name="theme-color" content="#0C4EA2">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -101,13 +101,13 @@
 
 <!-- HEADER -->
 <div id="header">
-  <div class="logo"><span class="logo-icon">⚙️</span><span class="logo-full">RH Sonotrad</span><span class="logo-short">RH Sonotrad</span></div>
+  <div class="logo"><img src="marque/sonotrad_S_horizontal_blanc.svg" alt="SONOTRAD"><span class="logo-rh">RH</span></div>
   <nav class="nav">
-    <button class="nav-btn active" data-tab="temps" onclick="showTab('temps')">⏱ Temps & absences</button>
-    <button class="nav-btn" data-tab="dashboard" onclick="showTab('dashboard')">📊 Dashboard</button>
-    <button class="nav-btn" data-tab="team" onclick="showTab('team')">👥 Mon équipe</button>
-    <button class="nav-btn" data-tab="optim" onclick="showTab('optim')">🎯 Optimisation</button>
-    <button class="nav-btn" data-tab="settings" onclick="showTab('settings')">⚙️ Paramètres</button>
+    <button class="nav-btn active" data-tab="temps" onclick="showTab('temps')">Temps & absences</button>
+    <button class="nav-btn" data-tab="dashboard" onclick="showTab('dashboard')">Dashboard</button>
+    <button class="nav-btn" data-tab="team" onclick="showTab('team')">Mon équipe</button>
+    <button class="nav-btn" data-tab="optim" onclick="showTab('optim')">Optimisation</button>
+    <button class="nav-btn" data-tab="settings" onclick="showTab('settings')">Paramètres</button>
   </nav>
   <div class="header-right">
     <button class="btn btn-ghost btn-sm" id="theme-toggle" onclick="toggleTheme()" title="Changer le thème" aria-label="Changer le thème">🌙</button>
@@ -121,11 +121,11 @@
 
 <!-- BOTTOM NAV (mobile) -->
 <nav class="bottom-nav">
-  <button class="bnav-btn active" data-tab="temps" onclick="showTab('temps')"><span class="bn-ico">⏱</span>Temps</button>
-  <button class="bnav-btn" data-tab="dashboard" onclick="showTab('dashboard')"><span class="bn-ico">📊</span>Dashboard</button>
-  <button class="bnav-btn" data-tab="team" onclick="showTab('team')"><span class="bn-ico">👥</span>Équipe</button>
-  <button class="bnav-btn" data-tab="optim" onclick="showTab('optim')"><span class="bn-ico">🎯</span>Optim.</button>
-  <button class="bnav-btn" data-tab="settings" onclick="showTab('settings')"><span class="bn-ico">⚙️</span>Réglages</button>
+  <button class="bnav-btn active" data-tab="temps" onclick="showTab('temps')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Temps</button>
+  <button class="bnav-btn" data-tab="dashboard" onclick="showTab('dashboard')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Dashboard</button>
+  <button class="bnav-btn" data-tab="team" onclick="showTab('team')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5"/><circle cx="17" cy="9" r="2.5"/><path d="M17 14c2.4 0 4 1.6 4.5 4.5"/></svg>Équipe</button>
+  <button class="bnav-btn" data-tab="optim" onclick="showTab('optim')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1"/></svg>Optim.</button>
+  <button class="bnav-btn" data-tab="settings" onclick="showTab('settings')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>Réglages</button>
 </nav>
 
 <!-- MAIN -->
@@ -573,7 +573,7 @@
     </div>
     <div class="fg f-ctr" style="justify-content:center;align-items:center">
       <label>Groupe CCM (auto)</label>
-      <div id="f-groupe-display" style="width:42px;height:42px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:800;background:rgba(124,108,248,.2);color:#a89cf8;margin-top:4px">A</div>
+      <div id="f-groupe-display" style="width:42px;height:42px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:800;background:rgba(79,143,224,.2);color:#8fb6ee;margin-top:4px">A</div>
       <input type="hidden" id="f-groupe" value="A">
     </div>
     <div class="fg f-ctr"><label>Heures contractuelles / semaine</label><input id="f-heures" type="number" value="35" step="0.5" oninput="updateModalCalc()"></div>

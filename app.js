@@ -74,7 +74,7 @@ function getGroupeFromClasse(classeNum) {
   return getCcmClass(classeNum).groupe;
 }
 function getGroupeColors() {
-  return {A:'#a89cf8',B:'#00c9a7',C:'#60a5fa',D:'#fbbf24',E:'#f87171',F:'#c084fc',G:'#f472b6',H:'#2dd4bf',I:'#fb923c'};
+  return {A:'#4F8FE0',B:'#2FA36B',C:'#7B6FD6',D:'#F5A800',E:'#f87171',F:'#c084fc',G:'#f472b6',H:'#2dd4bf',I:'#fb923c'};
 }
 // Retrocompat: some employees might have old 'groupe' field without classe_num
 function resolveClasse(emp) {
@@ -621,8 +621,8 @@ function renderCharts(active, agg) {
     data:{
       labels,
       datasets:[
-        {label:'Brut mensuel',data:projData,borderColor:'#a89cf8',backgroundColor:'rgba(124,108,248,.1)',fill:true,tension:.4,pointRadius:3,borderWidth:2},
-        {label:'Coût employeur',data:costData,borderColor:'#00c9a7',backgroundColor:'rgba(0,201,167,.05)',fill:true,tension:.4,pointRadius:3,borderWidth:2}
+        {label:'Brut mensuel',data:projData,borderColor:'#F5A800',backgroundColor:'rgba(245,168,0,.08)',fill:true,tension:.4,pointRadius:3,borderWidth:2},
+        {label:'Coût employeur',data:costData,borderColor:'#4F8FE0',backgroundColor:'rgba(79,143,224,.06)',fill:true,tension:.4,pointRadius:3,borderWidth:2}
       ]
     },
     options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{color:'#8b90a8',font:{size:11},boxWidth:10}}},scales:{x:{ticks:{color:'#8b90a8'}},y:{ticks:{color:'#8b90a8'},grid:{color:'rgba(42,46,69,.4)'}}}}
@@ -636,8 +636,8 @@ function renderCharts(active, agg) {
     data:{
       labels:sortedByPay.map(e=>`${e.prenom[0]||''}. ${e.nom}`),
       datasets:[
-        {label:'Brut mensuel',data:sortedByPay.map(e=>Math.round(calcSalary(e).monthly)),backgroundColor:'rgba(124,108,248,.7)',borderRadius:4,borderWidth:0},
-        {label:'H.Sup',data:sortedByPay.map(e=>Math.round(calcSalary(e).supPay)),backgroundColor:'rgba(245,158,11,.7)',borderRadius:4,borderWidth:0}
+        {label:'Brut mensuel',data:sortedByPay.map(e=>Math.round(calcSalary(e).monthly)),backgroundColor:'rgba(79,143,224,.85)',borderRadius:4,borderWidth:0},
+        {label:'H.Sup',data:sortedByPay.map(e=>Math.round(calcSalary(e).supPay)),backgroundColor:'rgba(245,168,0,.85)',borderRadius:4,borderWidth:0}
       ]
     },
     options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{color:'#8b90a8',font:{size:10},boxWidth:8}}},scales:{x:{ticks:{color:'#8b90a8',font:{size:10}},stacked:true},y:{ticks:{color:'#8b90a8'},grid:{color:'rgba(42,46,69,.4)'},stacked:true}}}
@@ -1069,7 +1069,7 @@ function renderCcmAnalysis() {
       <b>Paie ajustée automatiquement au SMIC/CCM (taux d'embauche inchangé) :</b>
       ${active.filter(e=>(parseFloat(e.taux_horaire)||0)<getEffectiveMin(resolveClasse(e))).map(e=>{
         const cn=resolveClasse(e); const cl=getCcmClass(cn); const effMin=getEffectiveMin(cn);
-        return `<div style="margin-top:5px;padding:6px 8px;background:rgba(124,108,248,.07);border-radius:6px;border-left:2px solid var(--accent)">
+        return `<div style="margin-top:5px;padding:6px 8px;background:rgba(79,143,224,.07);border-radius:6px;border-left:2px solid var(--accent)">
           <b>${e.prenom} ${e.nom}</b> (Cl.${cn}/${cl.groupe} — ${cl.label})<br>
           Taux d'embauche : ${(parseFloat(e.taux_horaire)||0).toFixed(2)}€ / Mini effectif : ${effMin.toFixed(2)}€
           → Δ mensuel pris en charge automatiquement : ${fmt((effMin-(parseFloat(e.taux_horaire)||0))*settings.baseH)}
@@ -2070,7 +2070,7 @@ function renderIndivSim() {
     const simSal = calcSalary({...e, taux_horaire: newTaux, heures_sup_semaine: newHsup}).monthly;
     const delta = simSal - curSal;
     const hasChange = ov.taux_horaire !== undefined || ov.heures_sup_semaine !== undefined;
-    return `<tr style="${hasChange?'background:rgba(124,108,248,.04)':''}">
+    return `<tr style="${hasChange?'background:rgba(79,143,224,.04)':''}">
       <td><b>${e.nom}</b> ${e.prenom}<br><span style="font-size:10px;color:var(--muted)">${e.poste||''}</span></td>
       <td><div class="grp-badge grp-${cl.groupe}" style="display:inline-flex">${cl.groupe}</div> <span style="font-size:10px;color:var(--muted)">Cl.${cn}</span></td>
       <td class="num">${e.heures_semaine||35}h</td>
@@ -2332,7 +2332,7 @@ function applyTheme(t) {
   const btn = document.getElementById('theme-toggle');
   if (btn) btn.textContent = t === 'light' ? '🌙' : '☀️';
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute('content', t === 'light' ? '#f3f4fa' : '#7c6cf8');
+  if (meta) meta.setAttribute('content', '#0C4EA2');
 }
 function toggleTheme() {
   const current = document.documentElement.getAttribute('data-theme') || 'dark';

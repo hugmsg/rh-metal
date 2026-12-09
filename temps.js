@@ -455,19 +455,19 @@ function taRenderToday() {
     else if (t.st === 'present') acts = `<button class="btn btn-ghost btn-sm" onclick="taOpen('punch',{emp:'${e.id}',type:'SORTIE',date:'${today}',time:taHM(taNowMin())})">Pointer la sortie</button>`;
     const dot = { absent: 'var(--blue)', missing: 'var(--danger)', left: 'var(--muted)', present: 'var(--success)' }[t.st] || 'var(--muted)';
     rows.push(`<tr>
-      <td><button class="ta-link" onclick="taOpenEmp('${e.id}')">${taEsc(taName(e))}</button><div class="ta-small">${taEsc(e.poste || '')}</div></td>
-      <td><span class="ta-dot" style="background:${dot}"></span>${taEsc(t.label)}</td>
-      <td class="num">${t.min ? taDur(t.min) : '—'}</td>
-      <td><div class="num">${taFh1(wk)} h / ${taFh(c)} h</div><div class="ta-bar"><i style="width:${Math.min(100, Math.round(wk / c * 100))}%"></i></div></td>
-      <td class="num">${taFh1(mo)} h</td>
-      <td class="num">${taFh(cp.solde)} j</td>
+      <td class="ta-c-nom"><button class="ta-link" onclick="taOpenEmp('${e.id}')">${taEsc(taName(e))}</button><div class="ta-small">${taEsc(e.poste || '')}</div></td>
+      <td class="ta-c-st"><span class="ta-dot" style="background:${dot}"></span>${taEsc(t.label)}</td>
+      <td class="num ta-c-jour">${t.min ? taDur(t.min) : '—'}</td>
+      <td class="ta-c-sem"><div class="num">${taFh1(wk)} h / ${taFh(c)} h</div><div class="ta-bar"><i style="width:${Math.min(100, Math.round(wk / c * 100))}%"></i></div></td>
+      <td class="num ta-c-mois">${taFh1(mo)} h</td>
+      <td class="num ta-c-cp">${taFh(cp.solde)} j</td>
       <td class="ta-acts-td"><div class="ta-acts">${acts}</div></td></tr>`);
   });
   const chipDef = [['all', 'Tout le monde', emps.length], ['present', 'Présents en ce moment', counts.present], ['left', 'Partis', counts.left],
     ['absent', 'Absents prévus', counts.absent], ['missing', 'Pas encore pointé', counts.missing]];
   const feed = taFeed(ds);
-  const chips = chipDef.map(c => `<button class="ta-chip${TA.filter === c[0] ? ' on' : ''}" onclick="taGo({filter:'${c[0]}'})"><b>${c[2]}</b><span>${c[1]}</span></button>`).join('')
-    + `<button class="ta-chip${TA.filter === 'feed' ? ' on' : ''}" onclick="taGo({filter:TA.filter==='feed'?'all':'feed'})"><b>${feed.todayCount}</b><span>Badgeages du jour</span></button>`;
+  // « Badgeages du jour » n'est plus un compteur (2026-12-09, charte) : le nombre est dans l'en-tête du fil.
+  const chips = chipDef.map(c => `<button class="ta-chip${TA.filter === c[0] ? ' on' : ''}" onclick="taGo({filter:'${c[0]}'})"><b>${c[2]}</b><span>${c[1]}</span></button>`).join('');
 
   // Alertes : mois précédent pas clôturé.
   const prev = taShiftMonth(taCurMo(), -1), pds = taDs(prev), pc = TA.clot.get(taMonthKey(prev.y, prev.m));
@@ -480,7 +480,7 @@ function taRenderToday() {
       <button class="btn btn-ghost btn-sm" onclick="taGo({tab:'close',mo:{y:${prev.y},m:${prev.m}},drawer:null})">Ouvrir la clôture</button></div>`;
   }
   const table = TA.filter === 'feed' ? '' : `
-    <div class="ta-card ta-scroll"><table class="ta-table"><thead><tr><th>Salarié</th><th>Statut</th><th>Aujourd’hui</th><th>Semaine</th><th>Mois</th><th>CP restants</th><th>Action rapide</th></tr></thead>
+    <div class="ta-card ta-scroll"><table class="ta-table ta-auj"><thead><tr><th>Salarié</th><th>Statut</th><th>Aujourd’hui</th><th>Semaine</th><th>Mois</th><th>CP restants</th><th>Action rapide</th></tr></thead>
     <tbody>${rows.join('') || '<tr><td colspan="7" class="ta-empty">Personne dans ce filtre.</td></tr>'}</tbody></table></div>`;
   return `
     <div class="ta-toolbar">
@@ -512,7 +512,7 @@ function taFeed(ds) {
       : '<div class="ta-small" style="padding:6px 0">Aucun badgeage.</div>');
   }).join('');
   const ranges = [['today', 'Aujourd’hui'], ['3d', '3 jours']].map(r => `<button class="ta-mini${TA.feedRange === r[0] ? ' on' : ''}" onclick="taGo({feedRange:'${r[0]}'})">${r[1]}</button>`).join('');
-  return { todayCount, html: `<div class="ta-card ta-feed"><div class="ta-feed-head"><b>Fil des badgeages</b><span>${ranges}</span></div>${groups}</div>` };
+  return { todayCount, html: `<div class="ta-card ta-feed"><div class="ta-feed-head"><span class="ta-feed-titre"><b>Fil des badgeages</b><span class="ta-compte">${todayCount} badgeage${todayCount > 1 ? 's' : ''}</span></span><span>${ranges}</span></div>${groups}</div>` };
 }
 
 // ── Mois ────────────────────────────────────────────────────────────────────
