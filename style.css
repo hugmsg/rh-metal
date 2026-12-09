@@ -442,7 +442,9 @@ tr.selected td{background:rgba(79,143,224,.08) !important}
 .fab:hover{opacity:1;transform:scale(1.1)}
 
 /* ── BOTTOM NAV (mobile tab bar) ── */
-.bottom-nav{display:none}
+/* Masquée au-dessus de 700 px seulement : la règle seule, placée après le @media(max-width:700px),
+   cachait la barre aussi sur téléphone depuis l’extraction du CSS (août 2026) — corrigé le 09/12. */
+@media(min-width:701px){.bottom-nav{display:none}}
 
 /* number format helper */
 .num{font-variant-numeric:tabular-nums}
