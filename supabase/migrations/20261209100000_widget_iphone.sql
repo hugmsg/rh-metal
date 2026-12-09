@@ -107,7 +107,7 @@ BEGIN
 END $$;
 
 REVOKE ALL ON FUNCTION public.creer_jeton_widget(), public.revoquer_jeton_widget(),
-  public.etat_jeton_widget(), public.widget_rh(text) FROM PUBLIC;
+  public.etat_jeton_widget(), public.widget_rh(text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.creer_jeton_widget(), public.revoquer_jeton_widget(),
   public.etat_jeton_widget() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.widget_rh(text) TO anon, authenticated;
