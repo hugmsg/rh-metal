@@ -2532,7 +2532,7 @@ async function _ptgSubmit() {
     { p_employe_id: _ptg.employe.id, p_pin: _ptg.pin });
   if (error) {
     _ptgShake();
-    _kqPinMsg(error.code === '42501' ? 'Kiosque non connecté — reconnectez le compte kiosque.' : 'Erreur lors de l\'enregistrement.', 'var(--danger)');
+    _kqPinMsg(error.code === '42501' ? 'Kiosque non connecté — reconnectez le compte kiosque.' : !error.code ? 'Pas d\'internet : utilisez votre badge.' : 'Erreur lors de l\'enregistrement.', 'var(--danger)');
     _ptgReset(2500);
     return;
   }
@@ -2659,18 +2659,124 @@ function _ptgSubscribeRealtime() {
 }
 
 /* ─ Badge NFC ─ */
-// Le type Entrée/Sortie est déterminé côté serveur par pointer_par_nfc.
-async function _ptgNfcOnScan(uid) {
+// Le type Entrée/Sortie est déterminé côté serveur par pointer_par_badge.
+//
+// HORS CONNEXION (2026-12-15) : si la base ne répond pas, le badge est gardé sur l'appareil
+// (localStorage kq_file) avec son heure, puis envoyé au retour d'internet, dans l'ordre. Chaque
+// badge porte un identifiant (ref) repris comme id du pointage : le renvoyer ne crée pas de doublon.
+// L'heure vient du serveur (kiosque_heure) prolongée par performance.now() : l'horloge du Raspberry
+// est fausse après un redémarrage sans internet. Sans cette heure, le badge est refusé clairement.
+const KQ_FILE = 'kq_file';
+const _kq = { heure: null, envoi: null };
+
+function _kqLire() { try { return JSON.parse(localStorage.getItem(KQ_FILE)) || []; } catch (_) { return []; } }
+function _kqEcrire(l) { localStorage.setItem(KQ_FILE, JSON.stringify(l)); _kqAfficherFile(); }
+function _kqHeure() { return _kq.heure ? new Date(_kq.heure.ms + performance.now() - _kq.heure.perf) : null; }
+function _kqRef() {
+  const o = crypto.getRandomValues(new Uint8Array(16));
+  o[6] = (o[6] & 15) | 64; o[8] = (o[8] & 63) | 128;
+  const h = [...o].map(x => x.toString(16).padStart(2, '0')).join('');
+  return h.replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-');
+}
+
+function _kqAfficherFile() {
+  const el = document.getElementById('kq-hors-ligne');
+  if (!el) return;
+  const n = _kqLire().length;
+  el.style.display = n ? '' : 'none';
+  el.textContent = n ? `Hors connexion — ${n} badge${n > 1 ? 's' : ''} en attente d'envoi` : '';
+}
+
+// Réponse de la base, ou { panne: true } si elle n'a pas pu répondre à temps (réseau, session…).
+async function _kqRpc(nom, args, delai) {
   const db = window.SupabaseDB;
-  if (!db) return;
-  const { data, error } = await db.rpc('pointer_par_nfc', { p_uid: uid });
-  if (error || !data?.ok) {
-    _ptgMsg(data?.message || 'Badge non reconnu.', 'var(--danger)');
+  if (!db || navigator.onLine === false) return { panne: true };
+  let t;
+  try {
+    const r = await Promise.race([db.rpc(nom, args), new Promise(ok => { t = setTimeout(() => ok(null), delai); })]);
+    if (!r || r.error || r.data == null) return { panne: true, error: r && r.error };
+    return { data: r.data };
+  } catch (e) { return { panne: true, error: e }; }
+  finally { clearTimeout(t); }
+}
+
+async function _kqMajHeure() {
+  const t0 = performance.now();
+  const r = await _kqRpc('kiosque_heure', {}, 4000);
+  const t1 = performance.now();
+  if (!r.panne) _kq.heure = { ms: new Date(r.data).getTime() + (t1 - t0) / 2, perf: t1 };
+}
+
+// Envoie les badges gardés, du plus ancien au plus récent ; s'arrête à la première panne.
+// Rend les réponses par ref. Un seul envoi à la fois.
+function _kqEnvoyerFile() {
+  if (_kq.envoi) return _kq.envoi;
+  return _kq.envoi = (async () => {
+    const reponses = {};
+    for (;;) {
+      const b = _kqLire().sort((x, y) => x.h.localeCompare(y.h))[0];
+      if (!b) break;
+      const r = await _kqRpc('pointer_par_badge', { p_uid: b.uid, p_ref: b.ref, p_horodatage: b.h }, 10000);
+      if (r.panne) break;
+      reponses[b.ref] = r.data;
+      _kqEcrire(_kqLire().filter(x => x.ref !== b.ref));
+    }
+    if (Object.keys(reponses).length) _ptgLoadEnService();
+    return reponses;
+  })().finally(() => { _kq.envoi = null; });
+}
+
+function _kqGarder(b) {
+  if (_kqLire().some(x => x.uid === b.uid && Math.abs(new Date(x.h) - new Date(b.h)) < 5000)) return false;
+  _kqEcrire([..._kqLire(), b]);
+  return true;
+}
+
+function _kqMontrer(data) {
+  if (!data.ok) {
+    _ptgMsg(data.message || 'Badge non reconnu.', 'var(--danger)');
     setTimeout(() => _ptgMsg(''), 2000);
     return;
   }
   kqManuelFermer();
   _ptgShowFeedback(data.nom, data.prenom, data.type);
+}
+
+function _kqMontrerGarde(h) {
+  kqManuelFermer();
+  _ptgMsg(`✓ Badge enregistré à ${h.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Paris' })}. Il sera envoyé au retour d'internet.`, 'var(--success)');
+  clearTimeout(_kq.msg);
+  _kq.msg = setTimeout(() => _ptgMsg(''), 5000);
+}
+
+async function _ptgNfcOnScan(uid) {
+  const h = _kqHeure(), ref = _kqRef();
+  // Rien en attente : badge en direct (heure du serveur).
+  if (!_kqLire().length) {
+    const r = await _kqRpc('pointer_par_badge', { p_uid: uid, p_ref: ref }, 6000);
+    if (!r.panne) { _kqMontrer(r.data); return; }
+  }
+  if (!h) {
+    _ptgMsg('Pas d\'internet : badge NON enregistré. Prévenez un responsable.', 'var(--danger)');
+    clearTimeout(_kq.msg);
+    _kq.msg = setTimeout(() => _ptgMsg(''), 8000);
+    return;
+  }
+  // Des badges attendent déjà : celui-ci passe après eux, pour garder l'ordre entrée / sortie.
+  _kqGarder({ ref, uid, h: h.toISOString() });
+  const rep = await Promise.race([_kqEnvoyerFile(), new Promise(ok => setTimeout(() => ok({}), 1500))]);
+  if (rep[ref]) _kqMontrer(rep[ref]); else _kqMontrerGarde(h);
+}
+
+if (KIOSK_MODE) {
+  const tour = async () => {
+    if (!_kq.heure) await _kqMajHeure();
+    if (_kqLire().length) await _kqEnvoyerFile();
+  };
+  setTimeout(() => { _kqAfficherFile(); tour(); }, 3000);
+  setInterval(tour, 30000);
+  setInterval(_kqMajHeure, 5 * 60000);
+  window.addEventListener('online', () => setTimeout(tour, 2000));
 }
 
 /* ─ Badge NFC — lecteur USB « clavier » (YARONGTECH 8H, 2026-10-16) ─ */
@@ -2773,12 +2879,21 @@ function _ptgHMAdj(min) {
 // rh-metal.vercel.app avec tous les salariés, donc l'app RH ne peut plus
 // se contenter d'être protégée par la seule confidentialité de son URL).
 // ═══════════════════════════════════════════
+function _kqSessionGardee() {
+  try { return !!JSON.parse(localStorage.getItem('sb-' + new URL(SUPABASE_URL).hostname.split('.')[0] + '-auth-token')).refresh_token; }
+  catch (_) { return false; }
+}
+
 async function initAuthGate() {
   const db = window.SupabaseDB;
   if (!db) { bootAppUnlocked(); return; } // pas de config Supabase (dev local) : comportement historique
   if (_authRecoveryPending) return; // déjà géré par l'abonnement enregistré juste après createClient()
 
   const { data: { session } } = await db.auth.getSession();
+  // Kiosque démarré sans internet (ex. Raspberry plus rapide que la box après une coupure) : la session
+  // est toujours sur l'appareil mais n'a pas pu être renouvelée. Ne pas rester sur l'écran de connexion,
+  // elle se renouvellera au premier appel une fois internet revenu.
+  if (!session && KIOSK_MODE && _kqSessionGardee()) { bootAppUnlocked(); return; }
   if (!session) { showAuthView('login'); return; }
   // Kiosque (2026-10-06) : connecté une fois avec le compte dédié kiosque@sonotrad.fr (session
   // gardée sur l'appareil). Le serveur n'accepte les pointages que de ce compte ou d'un admin RH.

@@ -470,6 +470,7 @@ tr.selected td{background:rgba(79,143,224,.08) !important}
 @media (prefers-reduced-motion:reduce){.kq-badge-icon::after{animation:none}}
 .kq-title{font-size:22px;font-weight:700}
 .kq-msg{min-height:20px;margin:10px 0 14px;font-size:14px;font-weight:600;color:var(--muted)}
+.kq-hors-ligne{margin:0 auto 14px;padding:8px 14px;border-radius:10px;background:rgba(245,158,11,.16);color:var(--text);font-size:13px;font-weight:600;width:fit-content}
 .kq-manual-btn{padding:12px 22px;border-radius:12px;border:1px solid var(--border);background:var(--surface);
   color:var(--text);font-size:15px;font-weight:600;cursor:pointer;-webkit-tap-highlight-color:transparent}
 .kq-manual-btn:active{background:var(--surface3)}

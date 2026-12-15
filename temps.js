@@ -32,7 +32,7 @@ const TA_TYPE = { CP: 'cp', MAL: 'maladie', EVT: 'evenement_familial', SS: 'sans
 const TA_ABS = { CP: 'Congé payé', MAL: 'Maladie', EVT: 'Événement familial', SS: 'Sans solde', AUT: 'Autre absence', F: 'Jour férié' };
 const TA_HALF = { am: 'matin', pm: 'après-midi' };
 const TA_MOIS_FUTURS = 12; // navigation Mois / Clôture : jusqu'à 12 mois après le mois en cours
-const TA_SRC = { kiosque: 'PIN', nfc: 'Badge', admin: 'ajout admin', auto: 'auto' };
+const TA_SRC = { kiosque: 'PIN', nfc: 'Badge', nfc_differe: 'Badge hors connexion', admin: 'ajout admin', auto: 'auto' };
 
 const TA = {
   tab: 'today', filter: 'all', feedRange: 'today',
