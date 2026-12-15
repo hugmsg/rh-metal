@@ -3049,6 +3049,23 @@ applyTheme(document.documentElement.getAttribute('data-theme') || 'dark');
 initAuthGate();
 
 // ═══════════════════════════════════════════
+// KIOSQUE : SIGNAL DE VIE (2026-12-15)
+// ═══════════════════════════════════════════
+// Toutes les 5 minutes, dit à Supabase que le kiosque fonctionne. Si le signal s'arrête
+// (courant, Wi-Fi, navigateur, session), Apps Script envoie un mail. La base n'accepte
+// que le compte kiosque.
+async function kiosqueSignal() {
+  try {
+    const { error } = await window.SupabaseDB.rpc('kiosque_signal');
+    if (error) console.warn('[Kiosque] signal refusé :', error.message);
+  } catch (e) { console.warn('[Kiosque] signal impossible :', e); }
+}
+if (KIOSK_MODE) {
+  setTimeout(kiosqueSignal, 20000);   // le temps que la session soit relue
+  setInterval(kiosqueSignal, 5 * 60000);
+}
+
+// ═══════════════════════════════════════════
 // SERVICE WORKER (PWA)
 // ═══════════════════════════════════════════
 if ('serviceWorker' in navigator) {
