@@ -16,6 +16,7 @@ ALTER TABLE public.remunerations ADD CONSTRAINT remunerations_employe_id_fkey FO
 ALTER TABLE public.rh_journal ADD CONSTRAINT rh_journal_employe_id_fkey FOREIGN KEY (employe_id) REFERENCES employes(id) ON DELETE SET NULL;
 ALTER TABLE public.semaines_validees ADD CONSTRAINT semaines_validees_employe_id_fkey FOREIGN KEY (employe_id) REFERENCES employes(id) ON DELETE CASCADE;
 ALTER TABLE public.voyages_internes ADD CONSTRAINT voyages_internes_numero_lv_fkey FOREIGN KEY (numero_lv) REFERENCES voyages(numero_lv) ON DELETE CASCADE;
+ALTER TABLE public.widget_jetons ADD CONSTRAINT widget_jetons_employe_id_fkey FOREIGN KEY (employe_id) REFERENCES employes(id) ON DELETE CASCADE;
 
 ALTER SEQUENCE public.chiffrages_id_seq OWNED BY public.chiffrages.id;
 ALTER SEQUENCE public.commandes_loxam_id_seq OWNED BY public.commandes_loxam.id;

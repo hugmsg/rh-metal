@@ -36,6 +36,32 @@ BEGIN
 END;
 $function$;
 
+CREATE OR REPLACE FUNCTION public.kiosque_signal()
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+BEGIN
+  IF NOT public._est_kiosque() THEN
+    RAISE EXCEPTION 'Réservé au kiosque de pointage' USING ERRCODE = '42501';
+  END IF;
+  INSERT INTO kiosque_etat (id, vu_le) VALUES (1, now())
+  ON CONFLICT (id) DO UPDATE SET vu_le = now();
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.kiosque_surveillance()
+ RETURNS jsonb
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+  SELECT jsonb_build_object(
+    'vu_le',   (SELECT vu_le FROM kiosque_etat WHERE id = 1),
+    'silence', (SELECT floor(extract(epoch FROM now() - vu_le) / 60)::int FROM kiosque_etat WHERE id = 1));
+$function$;
+
 CREATE OR REPLACE FUNCTION public.lier_remplacement_voyage(p_annulee text, p_remplacante text)
  RETURNS jsonb
  LANGUAGE plpgsql

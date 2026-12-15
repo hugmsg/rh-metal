@@ -328,6 +328,14 @@ CREATE TABLE public.jours_statut (
 );
 ALTER TABLE public.jours_statut ENABLE ROW LEVEL SECURITY;
 
+CREATE TABLE public.kiosque_etat (
+  id smallint DEFAULT 1 NOT NULL,
+  vu_le timestamp with time zone DEFAULT now() NOT NULL,
+  CONSTRAINT kiosque_etat_id_check CHECK ((id = 1)),
+  CONSTRAINT kiosque_etat_pkey PRIMARY KEY (id)
+);
+ALTER TABLE public.kiosque_etat ENABLE ROW LEVEL SECURITY;
+
 CREATE TABLE public.mois_clotures (
   mois date NOT NULL,
   cloture boolean DEFAULT false NOT NULL,
@@ -759,3 +767,15 @@ CREATE TABLE public.voyages_internes (
   CONSTRAINT voyages_internes_pkey PRIMARY KEY (numero_lv)
 );
 ALTER TABLE public.voyages_internes ENABLE ROW LEVEL SECURITY;
+
+CREATE TABLE public.widget_jetons (
+  id bigint GENERATED ALWAYS AS IDENTITY NOT NULL,
+  employe_id uuid NOT NULL,
+  jeton_hash text NOT NULL,
+  cree_le timestamp with time zone DEFAULT now() NOT NULL,
+  dernier_usage timestamp with time zone,
+  revoque_le timestamp with time zone,
+  CONSTRAINT widget_jetons_jeton_hash_key UNIQUE (jeton_hash),
+  CONSTRAINT widget_jetons_pkey PRIMARY KEY (id)
+);
+ALTER TABLE public.widget_jetons ENABLE ROW LEVEL SECURITY;

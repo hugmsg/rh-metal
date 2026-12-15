@@ -490,6 +490,25 @@ BEGIN
 END;
 $function$;
 
+CREATE OR REPLACE FUNCTION public.creer_jeton_widget()
+ RETURNS text
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'extensions'
+AS $function$
+DECLARE
+  v_emp uuid;
+  v_jeton text := encode(extensions.gen_random_bytes(24), 'hex');
+BEGIN
+  PERFORM public._exiger_admin_rh();
+  SELECT id INTO v_emp FROM public.employes WHERE auth_user_id = auth.uid();
+  UPDATE public.widget_jetons SET revoque_le = now() WHERE employe_id = v_emp AND revoque_le IS NULL;
+  INSERT INTO public.widget_jetons (employe_id, jeton_hash)
+  VALUES (v_emp, encode(extensions.digest(v_jeton, 'sha256'), 'hex'));
+  PERFORM public._journal(v_emp, 'widget_jeton_cree', 'Jeton du widget iPhone créé (ancien révoqué)');
+  RETURN v_jeton;
+END $function$;
+
 CREATE OR REPLACE FUNCTION public.debloquer_pin_kiosque()
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -875,6 +894,20 @@ EXCEPTION WHEN OTHERS THEN
   RETURN jsonb_build_object('ok', false, 'message', sqlerrm);
 END;
 $function$;
+
+CREATE OR REPLACE FUNCTION public.etat_jeton_widget()
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+BEGIN
+  PERFORM public._exiger_admin_rh();
+  RETURN (SELECT jsonb_build_object('actif', true, 'cree_le', j.cree_le, 'dernier_usage', j.dernier_usage)
+          FROM public.widget_jetons j JOIN public.employes e ON e.id = j.employe_id
+          WHERE e.auth_user_id = auth.uid() AND j.revoque_le IS NULL
+          ORDER BY j.cree_le DESC LIMIT 1);
+END $function$;
 
 CREATE OR REPLACE FUNCTION public.etat_pin_kiosque()
  RETURNS jsonb
