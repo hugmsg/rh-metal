@@ -550,7 +550,7 @@ CREATE TABLE public.pointages (
   created_at timestamp with time zone DEFAULT now() NOT NULL,
   horodatage_origine timestamp with time zone,
   CONSTRAINT pointages_pkey PRIMARY KEY (id),
-  CONSTRAINT pointages_source_check CHECK ((source = ANY (ARRAY['kiosque'::text, 'nfc'::text, 'admin'::text, 'auto'::text]))),
+  CONSTRAINT pointages_source_check CHECK ((source = ANY (ARRAY['kiosque'::text, 'nfc'::text, 'admin'::text, 'auto'::text, 'nfc_differe'::text]))),
   CONSTRAINT pointages_type_check CHECK ((type = ANY (ARRAY['ENTREE'::text, 'SORTIE'::text, 'PAUSE_DEBUT'::text, 'PAUSE_FIN'::text])))
 );
 ALTER TABLE public.pointages ENABLE ROW LEVEL SECURITY;

@@ -528,6 +528,14 @@ badge et au PIN. Limite d'essais du PIN inchangée (par écran connecté). Maque
 `https://claude.ai/artifact/Udex8uTWhHMLaR7v6sCEK8`. L'ancienne `pointer_par_pin(p_pin, p_type)`
 a été supprimée le 2026-10-26 (plus appelée depuis ce kiosque).
 
+**Mode hors connexion (2026-12-15, migration `20261215150000_kiosque_hors_connexion.sql`)** : sans
+réponse de la base (6 s), le badge est gardé dans `localStorage.kq_file` avec son heure puis envoyé dans
+l'ordre au retour (`pointer_par_badge(p_uid, p_ref, p_horodatage)`, source `nfc_differe` ; `p_ref` = id du
+pointage, donc pas de doublon au renvoi). Heure = `kiosque_heure()` prolongée par `performance.now()`
+(l'horloge du Pi est fausse après un redémarrage sans internet) ; sans elle, badge refusé clairement.
+PIN indisponible hors connexion. Démarrage sans internet : `_kqSessionGardee()` évite l'écran de connexion.
+`pointer_par_nfc` n'est plus appelée par le kiosque (à supprimer plus tard).
+
 **Historique — pourquoi Realtime Broadcast et pas un serveur WebSocket
 direct** : la toute première version (2026-07-30) exposait son propre
 serveur WebSocket sur le réseau local (`ws://<ip-du-pi>:8765`), auquel le
