@@ -1189,8 +1189,8 @@ BEGIN
   END IF;
 
   IF EXISTS (SELECT 1 FROM pointages WHERE employe_id = v_emp.id AND valide
-             AND horodatage > v_h - interval '5 seconds' AND horodatage < v_h + interval '5 seconds') THEN
-    RETURN jsonb_build_object('ok', false, 'message', 'Pointage déjà pris en compte.');
+             AND horodatage > v_h - interval '2 minutes' AND horodatage < v_h + interval '2 minutes') THEN
+    RETURN jsonb_build_object('ok', false, 'message', 'Déjà badgé il y a moins de 2 minutes.');
   END IF;
 
   -- Entrée ou sortie : d'après le dernier pointage de ce jour-là AVANT ce badge.

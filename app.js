@@ -2727,7 +2727,7 @@ function _kqEnvoyerFile() {
 }
 
 function _kqGarder(b) {
-  if (_kqLire().some(x => x.uid === b.uid && Math.abs(new Date(x.h) - new Date(b.h)) < 5000)) return false;
+  if (_kqLire().some(x => x.uid === b.uid && Math.abs(new Date(x.h) - new Date(b.h)) < 120000)) return false;
   _kqEcrire([..._kqLire(), b]);
   return true;
 }
@@ -2763,7 +2763,10 @@ async function _ptgNfcOnScan(uid) {
     return;
   }
   // Des badges attendent déjà : celui-ci passe après eux, pour garder l'ordre entrée / sortie.
-  _kqGarder({ ref, uid, h: h.toISOString() });
+  if (!_kqGarder({ ref, uid, h: h.toISOString() })) {
+    _kqMontrer({ ok: false, message: 'Déjà badgé il y a moins de 2 minutes.' });
+    return;
+  }
   const rep = await Promise.race([_kqEnvoyerFile(), new Promise(ok => setTimeout(() => ok({}), 1500))]);
   if (rep[ref]) _kqMontrer(rep[ref]); else _kqMontrerGarde(h);
 }

@@ -741,8 +741,8 @@ BEGIN
   ORDER BY horodatage DESC
   LIMIT 1;
 
-  IF v_dernier_ts IS NOT NULL AND v_dernier_ts > now() - interval '5 seconds' THEN
-    RETURN jsonb_build_object('ok', false, 'message', 'Pointage déjà pris en compte.');
+  IF v_dernier_ts IS NOT NULL AND v_dernier_ts > now() - interval '2 minutes' THEN
+    RETURN jsonb_build_object('ok', false, 'message', 'Déjà badgé il y a moins de 2 minutes.');
   END IF;
 
   v_type := CASE WHEN v_dernier_type IS NULL OR v_dernier_type = 'SORTIE' THEN 'ENTREE' ELSE 'SORTIE' END;
