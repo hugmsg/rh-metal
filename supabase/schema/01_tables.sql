@@ -5,6 +5,19 @@ CREATE TABLE public.badges_inconnus (
 );
 ALTER TABLE public.badges_inconnus ENABLE ROW LEVEL SECURITY;
 
+CREATE TABLE public.chiffrage_a_faire (
+  code_planning text NOT NULL,
+  modele text DEFAULT 'etabli'::text NOT NULL,
+  origine text DEFAULT 'production'::text NOT NULL,
+  par text,
+  le timestamp with time zone DEFAULT now() NOT NULL,
+  CONSTRAINT chiffrage_a_faire_code_planning_check CHECK (((code_planning = upper(code_planning)) AND (code_planning <> ''::text))),
+  CONSTRAINT chiffrage_a_faire_modele_check CHECK ((modele = ANY (ARRAY['etabli'::text, 'module'::text, 'container'::text]))),
+  CONSTRAINT chiffrage_a_faire_origine_check CHECK ((origine = ANY (ARRAY['arrivee'::text, 'production'::text]))),
+  CONSTRAINT chiffrage_a_faire_pkey PRIMARY KEY (code_planning)
+);
+ALTER TABLE public.chiffrage_a_faire ENABLE ROW LEVEL SECURITY;
+
 CREATE TABLE public.chiffrages (
   id bigint DEFAULT nextval('chiffrages_id_seq'::regclass) NOT NULL,
   numero text NOT NULL,
@@ -496,7 +509,7 @@ CREATE TABLE public.ot_sans_ot (
   par text DEFAULT ''::text NOT NULL,
   le timestamp with time zone DEFAULT now() NOT NULL,
   CONSTRAINT ot_sans_ot_code_check CHECK ((btrim(code_planning) <> ''::text)),
-  CONSTRAINT ot_sans_ot_motif_check CHECK ((motif = ANY (ARRAY['vente'::text, 'epave'::text, 'autre'::text]))),
+  CONSTRAINT ot_sans_ot_motif_check CHECK ((motif = ANY (ARRAY['vente'::text, 'epave'::text, 'ferraillage'::text, 'sans_travaux'::text, 'autre'::text]))),
   CONSTRAINT ot_sans_ot_pkey PRIMARY KEY (code_planning)
 );
 ALTER TABLE public.ot_sans_ot ENABLE ROW LEVEL SECURITY;

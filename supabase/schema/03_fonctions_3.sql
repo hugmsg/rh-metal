@@ -865,7 +865,7 @@ BEGIN
     DELETE FROM ot_sans_ot WHERE code_planning = v_code;
     RETURN jsonb_build_object('ok', true, 'sans_ot', null);
   END IF;
-  IF v_motif NOT IN ('vente', 'epave', 'autre') THEN
+  IF v_motif NOT IN ('vente', 'epave', 'ferraillage', 'sans_travaux', 'autre') THEN
     RETURN jsonb_build_object('ok', false, 'message', 'Motif inconnu');
   END IF;
   IF EXISTS (SELECT 1 FROM ot_fiches WHERE code_planning = v_code AND statut IN ('brouillon', 'a_valider', 'validee', 'envoyee')) THEN

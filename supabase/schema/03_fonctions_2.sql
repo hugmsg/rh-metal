@@ -60,6 +60,48 @@ BEGIN
 END;
 $function$;
 
+CREATE OR REPLACE FUNCTION public.chiffrage_a_faire_liste()
+ RETURNS jsonb
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+  SELECT coalesce(jsonb_agg(to_jsonb(a) ORDER BY a.le DESC), '[]'::jsonb) FROM chiffrage_a_faire a;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.chiffrage_a_faire_marquer(p_lignes jsonb, p_origine text, p_par text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE n int;
+BEGIN
+  INSERT INTO chiffrage_a_faire (code_planning, modele, origine, par)
+  SELECT upper(trim(x->>'code')),
+         CASE WHEN x->>'modele' IN ('etabli', 'module', 'container') THEN x->>'modele' ELSE 'etabli' END,
+         CASE WHEN p_origine = 'arrivee' THEN 'arrivee' ELSE 'production' END,
+         p_par
+  FROM jsonb_array_elements(coalesce(p_lignes, '[]'::jsonb)) x
+  WHERE coalesce(trim(x->>'code'), '') <> ''
+  ON CONFLICT (code_planning) DO UPDATE SET modele = EXCLUDED.modele;
+  GET DIAGNOSTICS n = ROW_COUNT;
+  RETURN jsonb_build_object('ok', true, 'n', n);
+END $function$;
+
+CREATE OR REPLACE FUNCTION public.chiffrage_a_faire_retirer(p_codes text[])
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE n int;
+BEGIN
+  DELETE FROM chiffrage_a_faire WHERE code_planning = ANY (SELECT upper(trim(c)) FROM unnest(p_codes) c);
+  GET DIAGNOSTICS n = ROW_COUNT;
+  RETURN jsonb_build_object('ok', true, 'n', n);
+END $function$;
+
 CREATE OR REPLACE FUNCTION public.chiffrage_commander(p_id bigint, p_commande text, p_par text)
  RETURNS jsonb
  LANGUAGE plpgsql
