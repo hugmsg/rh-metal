@@ -1217,7 +1217,7 @@ BEGIN
   SELECT j.id INTO v_id
   FROM public.widget_jetons j JOIN public.employes e ON e.id = j.employe_id
   WHERE j.jeton_hash = encode(extensions.digest(coalesce(p_jeton, ''), 'sha256'), 'hex')
-    AND j.revoque_le IS NULL AND e.is_rh_admin AND e.supprime = false;
+    AND j.revoque_le IS NULL AND e.is_rh_admin AND public._acces_applis(e);
   IF v_id IS NULL THEN
     RAISE EXCEPTION 'Jeton du widget inconnu ou révoqué' USING ERRCODE = '42501';
   END IF;
