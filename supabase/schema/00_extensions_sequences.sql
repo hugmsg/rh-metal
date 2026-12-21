@@ -11,4 +11,5 @@ CREATE SEQUENCE public.expeditions_loxam_id_seq AS bigint START WITH 1 INCREMENT
 CREATE SEQUENCE public.facturation_imports_id_seq AS bigint START WITH 1 INCREMENT BY 1;
 CREATE SEQUENCE public.factures_ebp_id_seq AS bigint START WITH 1 INCREMENT BY 1;
 CREATE SEQUENCE public.pin_essais_id_seq AS bigint START WITH 1 INCREMENT BY 1;
+CREATE SEQUENCE public.planning_saisies_id_seq AS bigint START WITH 1 INCREMENT BY 1;
 CREATE SEQUENCE public.rh_journal_id_seq AS bigint START WITH 1 INCREMENT BY 1;

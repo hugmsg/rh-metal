@@ -57,6 +57,7 @@ CREATE VIEW public.pointages_today_vue AS
   WHERE ((((p.horodatage AT TIME ZONE 'Europe/Paris'::text))::date = CURRENT_DATE) AND _est_admin_rh())
   ORDER BY p.horodatage DESC;
 
+CREATE INDEX arrivees_code ON public.arrivees USING btree (code);
 CREATE INDEX chiffrages_code ON public.chiffrages USING btree (upper(code_planning));
 CREATE UNIQUE INDEX chiffrages_numero ON public.chiffrages USING btree (numero);
 CREATE UNIQUE INDEX chiffrages_un_en_cours ON public.chiffrages USING btree (upper(code_planning)) WHERE (statut = ANY (ARRAY['brouillon'::text, 'envoye'::text]));
@@ -78,6 +79,8 @@ CREATE INDEX pin_essais_at_idx ON public.pin_essais USING btree (at DESC);
 CREATE INDEX pin_essais_user_at_idx ON public.pin_essais USING btree (auth_user_id, at DESC);
 CREATE INDEX idx_pointages_employe_date ON public.pointages USING btree (employe_id, horodatage DESC);
 CREATE INDEX idx_pointages_valide ON public.pointages USING btree (valide) WHERE (valide = true);
+CREATE INDEX planning_lignes_code ON public.planning_lignes USING btree (code);
+CREATE INDEX planning_saisies_le ON public.planning_saisies USING btree (le);
 CREATE INDEX remunerations_contrat_idx ON public.remunerations USING btree (contrat_id, date_effet DESC, created_at DESC);
 CREATE INDEX remunerations_employe_idx ON public.remunerations USING btree (employe_id);
 CREATE INDEX rh_journal_at_idx ON public.rh_journal USING btree (at DESC);
@@ -99,6 +102,7 @@ CREATE TRIGGER trg_voyages_touch BEFORE UPDATE ON public.voyages FOR EACH ROW EX
 ALTER PUBLICATION supabase_realtime ADD TABLE public.heures_corrections;
 ALTER PUBLICATION supabase_realtime ADD TABLE public.heures_journalieres;
 ALTER PUBLICATION supabase_realtime ADD TABLE public.jours_statut;
+ALTER PUBLICATION supabase_realtime ADD TABLE public.planning_signal;
 ALTER PUBLICATION supabase_realtime ADD TABLE public.pointages;
 ALTER PUBLICATION supabase_realtime ADD TABLE public.semaines_validees;
 ALTER PUBLICATION supabase_realtime ADD TABLE public.voyages;

@@ -25,4 +25,5 @@ ALTER SEQUENCE public.expeditions_loxam_id_seq OWNED BY public.expeditions_loxam
 ALTER SEQUENCE public.facturation_imports_id_seq OWNED BY public.facturation_imports.id;
 ALTER SEQUENCE public.factures_ebp_id_seq OWNED BY public.factures_ebp.id;
 ALTER SEQUENCE public.pin_essais_id_seq OWNED BY public.pin_essais.id;
+ALTER SEQUENCE public.planning_saisies_id_seq OWNED BY public.planning_saisies.id;
 ALTER SEQUENCE public.rh_journal_id_seq OWNED BY public.rh_journal.id;

@@ -1,3 +1,32 @@
+CREATE TABLE public.arrivees (
+  cle text NOT NULL,
+  rang integer NOT NULL,
+  ligne integer,
+  code text NOT NULL,
+  type text,
+  num_module text,
+  plaques text,
+  num_serie text,
+  chauffeur text,
+  lv text,
+  date_arrivee date,
+  agence text,
+  bt text,
+  pastille text,
+  destination text,
+  commentaire text,
+  longueur_ml numeric,
+  parti boolean DEFAULT false NOT NULL,
+  saisi_par text,
+  lien_reception text,
+  brut jsonb NOT NULL,
+  empreinte text NOT NULL,
+  cree_le timestamp with time zone DEFAULT now() NOT NULL,
+  maj_le timestamp with time zone DEFAULT now() NOT NULL,
+  CONSTRAINT arrivees_pkey PRIMARY KEY (cle)
+);
+ALTER TABLE public.arrivees ENABLE ROW LEVEL SECURITY;
+
 CREATE TABLE public.badges_inconnus (
   uid text NOT NULL,
   vu_le timestamp with time zone DEFAULT now() NOT NULL,
@@ -550,6 +579,83 @@ CREATE TABLE public.pin_essais (
   CONSTRAINT pin_essais_resultat_check CHECK ((resultat = ANY (ARRAY['echec'::text, 'ok'::text, 'deblocage'::text])))
 );
 ALTER TABLE public.pin_essais ENABLE ROW LEVEL SECURITY;
+
+CREATE TABLE public.planning_lignes (
+  feuille text NOT NULL,
+  cle text NOT NULL,
+  rang integer NOT NULL,
+  ligne integer,
+  slct boolean DEFAULT false NOT NULL,
+  code text NOT NULL,
+  chantier text,
+  agence text,
+  code_module text,
+  modele text,
+  description text,
+  date_cible text,
+  debut timestamp with time zone,
+  fin timestamp with time zone,
+  livraison_prevue date,
+  livraison_note text,
+  grutage boolean DEFAULT false NOT NULL,
+  en_cours boolean DEFAULT false NOT NULL,
+  a_controler boolean DEFAULT false NOT NULL,
+  termine boolean DEFAULT false NOT NULL,
+  mail boolean DEFAULT false NOT NULL,
+  cmd boolean DEFAULT false NOT NULL,
+  parti boolean DEFAULT false NOT NULL,
+  de_cote boolean DEFAULT false NOT NULL,
+  code_demande text,
+  commande text,
+  lv text,
+  lien_dossier text,
+  brut jsonb NOT NULL,
+  empreinte text NOT NULL,
+  cree_le timestamp with time zone DEFAULT now() NOT NULL,
+  maj_le timestamp with time zone DEFAULT now() NOT NULL,
+  CONSTRAINT planning_lignes_pkey PRIMARY KEY (feuille, cle),
+  CONSTRAINT planning_lignes_feuille_check CHECK ((feuille = ANY (ARRAY['planning'::text, 'archive'::text])))
+);
+ALTER TABLE public.planning_lignes ENABLE ROW LEVEL SECURITY;
+
+CREATE TABLE public.planning_miroir_etat (
+  feuille text NOT NULL,
+  synchro_le timestamp with time zone,
+  lignes integer,
+  ecrites integer,
+  retirees integer,
+  sans_code integer,
+  doublons integer,
+  duree_ms integer,
+  erreur text,
+  CONSTRAINT planning_miroir_etat_pkey PRIMARY KEY (feuille)
+);
+ALTER TABLE public.planning_miroir_etat ENABLE ROW LEVEL SECURITY;
+
+CREATE TABLE public.planning_saisies (
+  id bigint DEFAULT nextval('planning_saisies_id_seq'::regclass) NOT NULL,
+  le timestamp with time zone DEFAULT now() NOT NULL,
+  par text,
+  feuille text,
+  plage text,
+  colonne integer,
+  ligne integer,
+  nb_cellules integer,
+  code text,
+  avant text,
+  apres text,
+  genre text DEFAULT 'saisie'::text NOT NULL,
+  CONSTRAINT planning_saisies_pkey PRIMARY KEY (id)
+);
+ALTER TABLE public.planning_saisies ENABLE ROW LEVEL SECURITY;
+
+CREATE TABLE public.planning_signal (
+  id smallint NOT NULL,
+  maj_le timestamp with time zone DEFAULT now() NOT NULL,
+  CONSTRAINT planning_signal_pkey PRIMARY KEY (id),
+  CONSTRAINT planning_signal_id_check CHECK ((id = 1))
+);
+ALTER TABLE public.planning_signal ENABLE ROW LEVEL SECURITY;
 
 CREATE TABLE public.pointages (
   id uuid DEFAULT gen_random_uuid() NOT NULL,
