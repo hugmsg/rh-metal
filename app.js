@@ -2579,6 +2579,7 @@ function _ptgShowFeedback(nom, prenom, type) {
   document.getElementById('ptg-feedback-time').textContent =
     new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 
+  el.classList.remove('erreur');
   el.classList.add('visible');
   _ptgLoadEnService();
 
@@ -2791,7 +2792,45 @@ if (KIOSK_MODE) {
 // (l'ancien pont ACR122U + diffusion Supabase est retiré). Une frappe humaine est trop lente pour être prise
 // pour un badge (> 80 ms entre deux touches).
 const BADGE_KEY_GAP_MS = 80;
-const _badgeKbd = { buf: '', last: 0 };
+const _badgeKbd = { buf: '', last: 0, brut: [] };
+// Badge mal lu (audit N14, 2026-12-21 : le lecteur bippe mais rien n'est enregistré). Le bip vient du lecteur
+// lui-même dès qu'il voit une carte : on ne peut pas le commander. Ici : toutes les touches « lecteur » (0-9, A-F)
+// des dernières 1 s sont gardées (brut, avec deux mesures d'écart : à la frappe e.timeStamp, au traitement Date.now) ;
+// un Entrée qui ne donne pas un numéro complet alors qu'au moins 4 touches lecteur viennent d'arriver = badge mal lu :
+// grand écran rouge « Badge mal lu, repassez-le » + trace au journal RH (kiosque_lecture_ratee).
+const BADGE_BRUT_MS = 1000;
+
+function _badgeMalLu(raison, garde) {
+  const b = _badgeKbd.brut;
+  const ecarts = (cle) => b.slice(1).map((x, i) => Math.round(x[cle] - b[i][cle]));
+  const max = l => l.length ? Math.max(...l) : 0;
+  const detail = `${raison} — ${b.length} caractères reçus, ${garde} gardés ; écart max ${max(ecarts('t'))} ms au traitement, `
+               + `${max(ecarts('f'))} ms à la frappe`;
+  _badgeKbd.brut = [];
+  if (KIOSK_MODE || document.getElementById('view-pointage')?.offsetParent) _ptgBadgeMalLu();
+  if (window.SupabaseDB) window.SupabaseDB.rpc('kiosque_lecture_ratee', { p_detail: detail }).then(() => {}, () => {});
+}
+
+// Vraie rafale du lecteur (et pas une saisie à la main dans un champ) : au moins 3 touches tapées à moins de 40 ms
+// d'intervalle À LA FRAPPE (e.timeStamp) ; une personne ne tape pas si vite.
+function _badgeRafale() {
+  const b = _badgeKbd.brut;
+  let n = 0;
+  for (let i = 1; i < b.length; i++) if (b[i].f - b[i - 1].f < 40) n++;
+  return n >= 3;
+}
+
+function _ptgBadgeMalLu() {
+  const el = document.getElementById('ptg-feedback');
+  if (!el) return;
+  document.getElementById('ptg-feedback-icon').textContent = '❌';
+  document.getElementById('ptg-feedback-name').textContent = 'Badge mal lu';
+  document.getElementById('ptg-feedback-type').textContent = 'Repassez votre badge sur le lecteur.';
+  document.getElementById('ptg-feedback-time').textContent = '';
+  el.classList.add('visible', 'erreur');
+  clearTimeout(_ptg.feedbackTimer);
+  _ptg.feedbackTimer = setTimeout(() => el.classList.remove('visible', 'erreur'), 3000);
+}
 
 function _badgeKbdChar(code) {
   let m = /^(?:Digit|Numpad)([0-9])$/.exec(code);
@@ -2803,11 +2842,19 @@ function _badgeKbdChar(code) {
 document.addEventListener('keydown', e => {
   const now = Date.now();
   if (now - _badgeKbd.last > BADGE_KEY_GAP_MS) _badgeKbd.buf = '';
+  if (now - _badgeKbd.last > BADGE_BRUT_MS) _badgeKbd.brut = [];
   _badgeKbd.last = now;
   if (e.code === 'Enter' || e.code === 'NumpadEnter') {
     const hex = _badgeKbd.buf;
     _badgeKbd.buf = '';
-    if (hex.length < 8 || hex.length % 2) return;
+    if (hex.length < 8 || hex.length % 2) {
+      if (_badgeRafale() && (KIOSK_MODE || _badge.timer || document.getElementById('view-pointage')?.offsetParent)) {
+        e.preventDefault(); _badgeMalLu('Badge mal lu au kiosque', hex.length);
+      }
+      _badgeKbd.brut = [];
+      return;
+    }
+    _badgeKbd.brut = [];
     e.preventDefault();
     const uid = hex.match(/../g).reverse().join('');
     if (_badge.timer) { _badgeStopListening(); associerBadgeConfirm(uid); }
@@ -2818,6 +2865,7 @@ document.addEventListener('keydown', e => {
   }
   const c = _badgeKbdChar(e.code);
   _badgeKbd.buf = c ? _badgeKbd.buf + c : '';
+  if (c) _badgeKbd.brut.push({ t: now, f: e.timeStamp });
 });
 
 /* ─ Formats partagés (portail salarié, temps.js) ─ */

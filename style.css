@@ -517,6 +517,7 @@ tr.selected td{background:rgba(79,143,224,.08) !important}
   flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px;
 }
 .ptg-feedback-overlay.visible{display:flex}
+.ptg-feedback-overlay.erreur{background:rgba(185,28,28,.94)}   /* badge mal lu (audit N14) */
 /* Mode kiosque (?kiosk=1, Raspberry Pi) : aucune donnée RH visible, écran
    verrouillé sur Pointage > Kiosque. Voir KIOSK_MODE / showTab() dans le
    script — le masquage CSS est une protection en plus du verrouillage JS,
