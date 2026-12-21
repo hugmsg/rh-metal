@@ -57,6 +57,22 @@ BEGIN
 END;
 $function$;
 
+CREATE OR REPLACE FUNCTION public.kiosque_lecture_ratee(p_detail text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+BEGIN
+  PERFORM _exiger_kiosque_ou_admin_rh();
+  IF (SELECT count(*) FROM rh_journal WHERE action = 'Badge mal lu au kiosque' AND at > now() - interval '1 hour') >= 30 THEN
+    RETURN jsonb_build_object('ok', true, 'note', false);
+  END IF;
+  PERFORM _journal(NULL, 'Badge mal lu au kiosque', left(coalesce(p_detail, ''), 300));
+  RETURN jsonb_build_object('ok', true, 'note', true);
+END;
+$function$;
+
 CREATE OR REPLACE FUNCTION public.kiosque_surveillance()
  RETURNS jsonb
  LANGUAGE sql
@@ -1237,6 +1253,8 @@ BEGIN
 
   IF EXISTS (SELECT 1 FROM pointages WHERE employe_id = v_emp.id AND valide
              AND horodatage > v_h - interval '2 minutes' AND horodatage < v_h + interval '2 minutes') THEN
+    -- Audit N14 (2026-12-21) : le refus est noté au journal RH (avant : aucune trace)
+    PERFORM _journal(v_emp.id, 'Badge refusé : déjà badgé il y a moins de 2 minutes — ' || v_quand, 'Double badge');
     RETURN jsonb_build_object('ok', false, 'message', 'Déjà badgé il y a moins de 2 minutes.');
   END IF;
 
