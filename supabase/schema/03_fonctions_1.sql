@@ -394,6 +394,7 @@ AS $function$
     'lignes', coalesce((SELECT jsonb_agg(to_jsonb(c)) FROM _ot_lignes_calcul(f.id) c), '[]'::jsonb),
     'chiffrage_id', f.chiffrage_id,
     'etabli', f.etabli,
+    'montant_force', f.montant_force,
     'devis', (SELECT jsonb_build_object('id', c.id, 'numero', c.numero || CASE WHEN c.indice <> '' THEN '-' || c.indice ELSE '' END,
                                         'statut', c.statut, 'commande_ref', c.commande_ref, 'total_ht', c.total_ht,
                                         'remarque', c.remarque, 'lignes', c.lignes)
@@ -524,6 +525,18 @@ AS $function$
   END;
 $function$;
 
+CREATE OR REPLACE FUNCTION public._ot_module_devis(p_code text)
+ RETURNS bigint
+ LANGUAGE sql
+ STABLE
+ SET search_path TO 'public'
+AS $function$
+  SELECT c.id FROM chiffrages c
+   WHERE upper(btrim(c.code_planning)) = upper(btrim(p_code)) AND c.statut = 'commande' AND c.modele <> 'etabli'
+   ORDER BY c.id DESC
+   LIMIT 1;
+$function$;
+
 CREATE OR REPLACE FUNCTION public._ot_parametre(p_cle text)
  RETURNS numeric
  LANGUAGE sql
@@ -626,6 +639,11 @@ AS $function$
               FROM jsonb_array_elements(coalesce(f.etabli->'ajouts', '[]'::jsonb)) a) AS ajouts
       FROM ot_fiches f JOIN chiffrages c ON c.id = f.chiffrage_id
      WHERE f.id = p_fiche AND f.modele = 'etabli'
+  ), dv AS (
+    SELECT c.id, c.numero || CASE WHEN c.indice <> '' THEN '-' || c.indice ELSE '' END AS numero, c.total_ht, c.statut_le,
+           f.montant_force
+      FROM ot_fiches f JOIN chiffrages c ON c.id = f.chiffrage_id
+     WHERE f.id = p_fiche AND f.modele <> 'etabli' AND c.statut = 'commande'
   ), s AS (
     SELECT coalesce(sum(mo_ligne), 0) AS mo, coalesce(sum(piece_ligne), 0) AS pieces
       FROM _ot_lignes_calcul(p_fiche)
@@ -635,9 +653,19 @@ AS $function$
                      ELSE 0 END AS mo_pieces
       FROM s
   )
-  SELECT CASE WHEN EXISTS (SELECT 1 FROM e)
+  SELECT CASE
+    WHEN EXISTS (SELECT 1 FROM e)
     THEN (SELECT jsonb_build_object('mo_lignes', round(e.total_ht, 2), 'somme_pieces', 0, 'mo_pieces', 0,
                                     'total', round(e.total_ht, 2), 'etabli', true, 'ajouts_info', round(e.ajouts, 2)) FROM e)
+    WHEN EXISTS (SELECT 1 FROM dv)
+    THEN (SELECT jsonb_build_object('mo_lignes', round(m.mo, 2), 'somme_pieces', round(m.pieces, 2), 'mo_pieces', m.mo_pieces,
+                                    'calcule', round(m.mo + m.mo_pieces, 2),
+                                    'total', round(coalesce((dv.montant_force->>'montant')::numeric, dv.total_ht), 2),
+                                    'source', CASE WHEN dv.montant_force IS NOT NULL THEN 'modifie' ELSE 'devis' END,
+                                    'devis', jsonb_build_object('id', dv.id, 'numero', dv.numero, 'total_ht', round(dv.total_ht, 2),
+                                                                'accepte_le', _stock_iso(dv.statut_le)),
+                                    'force', dv.montant_force)
+            FROM m, dv)
     ELSE (SELECT jsonb_build_object('mo_lignes', round(m.mo, 2), 'somme_pieces', round(m.pieces, 2),
                                     'mo_pieces', m.mo_pieces, 'total', round(m.mo + m.mo_pieces, 2)) FROM m)
   END;

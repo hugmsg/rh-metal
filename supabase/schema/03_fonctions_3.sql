@@ -450,6 +450,43 @@ BEGIN
 END;
 $function$;
 
+CREATE OR REPLACE FUNCTION public.ot_fiche_montant(p_id bigint, p_montant numeric, p_raison text, p_par text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_f     ot_fiches;
+  v_total numeric;
+  v_raison text := btrim(coalesce(p_raison, ''));
+BEGIN
+  SELECT * INTO v_f FROM ot_fiches WHERE id = p_id FOR UPDATE;
+  IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'message', 'Fiche introuvable'); END IF;
+  IF v_f.statut NOT IN ('brouillon', 'a_valider') THEN
+    RETURN jsonb_build_object('ok', false, 'message', 'Montant modifiable seulement avant la validation (repasser la fiche « à valider »)');
+  END IF;
+  SELECT c.total_ht INTO v_total FROM chiffrages c
+   WHERE c.id = v_f.chiffrage_id AND c.statut = 'commande' AND v_f.modele <> 'etabli';
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'message', 'Pas de devis accepté pour cette fiche');
+  END IF;
+  IF p_montant IS NULL THEN
+    UPDATE ot_fiches SET montant_force = NULL, modifie_le = clock_timestamp() WHERE id = p_id;
+  ELSE
+    IF p_montant < 0 THEN RETURN jsonb_build_object('ok', false, 'message', 'Montant négatif'); END IF;
+    IF v_raison = '' THEN RETURN jsonb_build_object('ok', false, 'message', 'Raison obligatoire'); END IF;
+    UPDATE ot_fiches
+       SET montant_force = jsonb_build_object('montant', round(p_montant, 2), 'raison', v_raison,
+                                              'par', btrim(coalesce(p_par, '')), 'le', _stock_iso(now()),
+                                              'devis', round(v_total, 2)),
+           modifie_le = clock_timestamp()
+     WHERE id = p_id;
+  END IF;
+  RETURN _ot_fiche_json(p_id) || jsonb_build_object('ok', true);
+END;
+$function$;
+
 CREATE OR REPLACE FUNCTION public.ot_fiche_ouvrir(p_code text, p_module jsonb, p_par text)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -483,11 +520,17 @@ BEGIN
                          etabli = coalesce(etabli, '{"faits": {}, "ajouts": []}'::jsonb), modifie_le = clock_timestamp()
      WHERE id = v_id AND modele = 'etabli' AND chiffrage_id IS NULL AND statut IN ('brouillon', 'a_valider')
        AND _ot_etabli_devis(v_code) IS NOT NULL;
+    -- Fiche module / container ouverte avant l'acceptation du devis (2026-12-21)
+    UPDATE ot_fiches SET chiffrage_id = _ot_module_devis(v_code), modifie_le = clock_timestamp()
+     WHERE id = v_id AND modele <> 'etabli' AND chiffrage_id IS NULL AND statut IN ('brouillon', 'a_valider')
+       AND _ot_module_devis(v_code) IS NOT NULL;
     RETURN _ot_fiche_json(v_id) || jsonb_build_object('ok', true, 'existante', true);
   END IF;
 
   IF v_modele = 'etabli' THEN
     v_devis := _ot_etabli_devis(v_code);
+  ELSE
+    v_devis := _ot_module_devis(v_code);
   END IF;
 
   INSERT INTO ot_fiches (code_planning, numero_module, agence, type_module, commentaire, saisi_par, modele, chiffrage_id, etabli)
@@ -711,7 +754,11 @@ AS $function$
       'valide_le', _stock_iso(f.valide_le), 'envoye_le', _stock_iso(f.envoye_le),
       'stock_le', _stock_iso(f.stock_le),
       'documents', f.documents,
-      'nb_lignes', (SELECT count(*) FROM ot_lignes l WHERE l.fiche_id = f.id AND coalesce(l.quantite, 0) > 0))
+      'nb_lignes', (SELECT count(*) FROM ot_lignes l WHERE l.fiche_id = f.id AND coalesce(l.quantite, 0) > 0),
+      'montant_devis', CASE WHEN f.modele <> 'etabli' AND f.chiffrage_id IS NOT NULL THEN
+        (SELECT jsonb_build_object('numero', c.numero || CASE WHEN c.indice <> '' THEN '-' || c.indice ELSE '' END,
+                                   'total_ht', c.total_ht, 'force', f.montant_force)
+           FROM chiffrages c WHERE c.id = f.chiffrage_id AND c.statut = 'commande') END)
       ORDER BY f.modifie_le DESC, f.id DESC), '[]'::jsonb)
     FROM ot_fiches f
    WHERE CASE WHEN coalesce(array_length(p_statuts, 1), 0) = 0 THEN f.statut <> 'annulee'

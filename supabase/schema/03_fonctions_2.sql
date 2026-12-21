@@ -315,6 +315,11 @@ BEGIN
                           motif = nullif(btrim(coalesce(p_motif, '')), '')
      WHERE id = p_id RETURNING * INTO v;
   END IF;
+  IF p_statut = 'commande' AND v.modele <> 'etabli' THEN
+    UPDATE ot_fiches SET chiffrage_id = v.id, modifie_le = clock_timestamp()
+     WHERE upper(btrim(code_planning)) = upper(btrim(v.code_planning)) AND modele <> 'etabli'
+       AND chiffrage_id IS NULL AND statut IN ('brouillon', 'a_valider');
+  END IF;
   RETURN to_jsonb(v) || jsonb_build_object('ok', true);
 END;
 $function$;

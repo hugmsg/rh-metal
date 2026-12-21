@@ -384,6 +384,7 @@ CREATE TABLE public.ot_fiches (
   modele text DEFAULT 'module'::text NOT NULL,
   chiffrage_id bigint,
   etabli jsonb,
+  montant_force jsonb,
   CONSTRAINT ot_fiches_code_planning_check CHECK ((btrim(code_planning) <> ''::text)),
   CONSTRAINT ot_fiches_modele_check CHECK ((modele = ANY (ARRAY['module'::text, 'container'::text, 'etabli'::text]))),
   CONSTRAINT ot_fiches_numero_ot_key UNIQUE (numero_ot),
