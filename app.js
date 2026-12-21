@@ -2801,13 +2801,18 @@ const _badgeKbd = { buf: '', last: 0, brut: [] };
 const BADGE_BRUT_MS = 1000;
 
 function _badgeMalLu(raison, garde) {
+  _badgeTrace(raison, garde);
+  if (KIOSK_MODE || document.getElementById('view-pointage')?.offsetParent) _ptgBadgeMalLu();
+}
+
+// Trace au journal RH (kiosque_lecture_ratee) avec les mesures d'écart, sans rien afficher
+function _badgeTrace(raison, garde) {
   const b = _badgeKbd.brut;
   const ecarts = (cle) => b.slice(1).map((x, i) => Math.round(x[cle] - b[i][cle]));
   const max = l => l.length ? Math.max(...l) : 0;
   const detail = `${raison} — ${b.length} caractères reçus, ${garde} gardés ; écart max ${max(ecarts('t'))} ms au traitement, `
                + `${max(ecarts('f'))} ms à la frappe`;
   _badgeKbd.brut = [];
-  if (KIOSK_MODE || document.getElementById('view-pointage')?.offsetParent) _ptgBadgeMalLu();
   if (window.SupabaseDB) window.SupabaseDB.rpc('kiosque_lecture_ratee', { p_detail: detail }).then(() => {}, () => {});
 }
 
@@ -2845,8 +2850,18 @@ document.addEventListener('keydown', e => {
   if (now - _badgeKbd.last > BADGE_BRUT_MS) _badgeKbd.brut = [];
   _badgeKbd.last = now;
   if (e.code === 'Enter' || e.code === 'NumpadEnter') {
-    const hex = _badgeKbd.buf;
+    let hex = _badgeKbd.buf;
     _badgeKbd.buf = '';
+    // Rattrapage (21/12, badge de 17 h 09 « 8 caractères reçus, 7 gardés ») : le kiosque a traité une touche avec
+    // plus de 80 ms de retard (Pi occupé) et la saisie est repartie de zéro. Si c'est bien une rafale du lecteur et
+    // que ses 8 dernières touches sont arrivées en moins d'1 s, on les prend (tous les badges ont 8 caractères).
+    if ((hex.length < 8 || hex.length % 2) && _badgeKbd.brut.length >= 8 && _badgeRafale()) {
+      const fin = _badgeKbd.brut.slice(-8);
+      if (fin[7].t - fin[0].t < BADGE_BRUT_MS && fin.every(x => x.c)) {
+        _badgeTrace('Badge rattrapé au kiosque', hex.length);
+        hex = fin.map(x => x.c).join('');
+      }
+    }
     if (hex.length < 8 || hex.length % 2) {
       if (_badgeRafale() && (KIOSK_MODE || _badge.timer || document.getElementById('view-pointage')?.offsetParent)) {
         e.preventDefault(); _badgeMalLu('Badge mal lu au kiosque', hex.length);
@@ -2865,7 +2880,7 @@ document.addEventListener('keydown', e => {
   }
   const c = _badgeKbdChar(e.code);
   _badgeKbd.buf = c ? _badgeKbd.buf + c : '';
-  if (c) _badgeKbd.brut.push({ t: now, f: e.timeStamp });
+  if (c) _badgeKbd.brut.push({ t: now, f: e.timeStamp, c });
 });
 
 /* ─ Formats partagés (portail salarié, temps.js) ─ */
