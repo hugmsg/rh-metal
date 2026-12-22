@@ -1748,6 +1748,19 @@ AS $function$
 $function$;
 
 -- En-cours révisé le 2026-12-22 (migrations stats_encours puis stats_termines)
+CREATE OR REPLACE FUNCTION public._stats_ot_passage(p_code text, p_debut timestamp with time zone, p_fin timestamp with time zone)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE
+ SET search_path TO 'public'
+AS $function$
+  SELECT EXISTS (SELECT 1 FROM ot_historique h WHERE h.code_planning = p_code
+                    AND coalesce(h.date_fin, make_date(h.annee, h.mois, 1)) >= d)
+      OR EXISTS (SELECT 1 FROM ot_fiches f WHERE f.code_planning = p_code AND f.statut IN ('validee', 'envoyee')
+                    AND _ot_fiche_date(f) >= d)
+  FROM (SELECT coalesce((coalesce(p_debut, p_fin) AT TIME ZONE 'Europe/Paris')::date - 60, '1900-01-01'::date) AS d) x;
+$function$;
+
 CREATE OR REPLACE FUNCTION public.stats_recond(p_annee integer)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -1773,9 +1786,7 @@ BEGIN
   WITH lignes AS (
     SELECT p.feuille, p.rang, p.code, upper(btrim(coalesce(p.modele, ''))) AS modele, _stats_famille(p.modele) AS fam,
            (p.fin AT TIME ZONE 'Europe/Paris')::date AS fin,
-           _stats_vente_destruction(so.motif, so.detail, p.chantier, p.description,
-             EXISTS (SELECT 1 FROM ot_historique h WHERE h.code_planning = p.code)
-             OR EXISTS (SELECT 1 FROM ot_fiches f WHERE f.code_planning = p.code AND f.statut IN ('validee', 'envoyee'))) AS vd
+           _stats_vente_destruction(so.motif, so.detail, p.chantier, p.description, _stats_ot_passage(p.code, p.debut, p.fin)) AS vd
       FROM planning_lignes p
       LEFT JOIN ot_sans_ot so ON so.code_planning = p.code
   ), prod AS (SELECT * FROM lignes WHERE NOT vd   -- matériels terminés comptés en production
@@ -1823,8 +1834,7 @@ BEGIN
            CASE WHEN p.parti THEN 6 WHEN p.termine AND p.mail THEN 5 WHEN p.termine THEN 4 ELSE 3 END AS etape,
            (p.agence IS NULL OR upper(coalesce(p.chantier, '')) LIKE 'LIBRE%') AS sans_agence,
            fm.statut AS fst,
-           (EXISTS (SELECT 1 FROM ot_historique h WHERE h.code_planning = p.code)
-            OR EXISTS (SELECT 1 FROM ot_fiches f WHERE f.code_planning = p.code AND f.statut IN ('validee', 'envoyee'))) AS ot_fait,
+           _stats_ot_passage(p.code, p.debut, p.fin) AS ot_fait,
            so.code_planning IS NOT NULL AS pas_ot
       FROM planning_lignes p
       LEFT JOIN facturation_modules fm ON fm.code_planning = p.code
