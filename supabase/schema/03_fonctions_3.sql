@@ -1875,15 +1875,14 @@ BEGIN
 END;
 $function$;
 
--- Vente / destruction retirées des terminés (2026-12-22, migration stats_termines)
+-- Vente / destruction / tout « Pas d'OT » retirés des terminés (2026-12-22, migrations stats_termines puis stats_termines_pas_ot)
 CREATE OR REPLACE FUNCTION public._stats_vente_destruction(p_motif text, p_detail text, p_chantier text, p_travaux text, p_ot boolean)
  RETURNS boolean
  LANGUAGE sql
  IMMUTABLE
  SET search_path TO 'public'
 AS $function$
-  SELECT coalesce(p_motif, '') IN ('vente', 'ferraillage', 'epave')
-      OR (coalesce(p_motif, '') = 'autre' AND upper(coalesce(p_detail, '')) LIKE '%VENTE%')
+  SELECT coalesce(p_motif, '') <> ''
       OR ch ~ '(RITCHIE|\mRBSA\M|\mBCBJ\M|\mDRCB\M)'
       OR (NOT coalesce(p_ot, false) AND (tr LIKE '%VENTE%' OR ch ~ '^0?102\M'))
   FROM (SELECT upper(coalesce(p_chantier, '')) AS ch, upper(coalesce(p_travaux, '')) AS tr) x;
