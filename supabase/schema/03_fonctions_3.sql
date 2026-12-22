@@ -1747,7 +1747,7 @@ AS $function$
   FROM (SELECT upper(coalesce(p_chantier, '')) AS ch, upper(coalesce(p_modele, '')) AS mo, upper(coalesce(p_travaux, '')) AS tr) x;
 $function$;
 
--- En-cours révisé le 2026-12-22 (migration stats_encours)
+-- En-cours révisé le 2026-12-22 (migrations stats_encours puis stats_termines)
 CREATE OR REPLACE FUNCTION public.stats_recond(p_annee integer)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -1768,10 +1768,17 @@ BEGIN
   v_p_deb := make_date(p_annee - 1, 1, 1);
   v_p_fin := (v_n_fin - interval '1 year')::date;
 
+  -- lignes : tout le Planning (modèle d'un code) ; vd = part en vente / destruction (22/12, demande de Hugo : retiré
+  -- des « terminés », qui faussaient la production)
   WITH lignes AS (
-    SELECT feuille, rang, code, upper(btrim(coalesce(modele, ''))) AS modele, _stats_famille(modele) AS fam,
-           (fin AT TIME ZONE 'Europe/Paris')::date AS fin
-      FROM planning_lignes
+    SELECT p.feuille, p.rang, p.code, upper(btrim(coalesce(p.modele, ''))) AS modele, _stats_famille(p.modele) AS fam,
+           (p.fin AT TIME ZONE 'Europe/Paris')::date AS fin,
+           _stats_vente_destruction(so.motif, so.detail, p.chantier, p.description,
+             EXISTS (SELECT 1 FROM ot_historique h WHERE h.code_planning = p.code)
+             OR EXISTS (SELECT 1 FROM ot_fiches f WHERE f.code_planning = p.code AND f.statut IN ('validee', 'envoyee'))) AS vd
+      FROM planning_lignes p
+      LEFT JOIN ot_sans_ot so ON so.code_planning = p.code
+  ), prod AS (SELECT * FROM lignes WHERE NOT vd   -- matériels terminés comptés en production
   ), par_code AS (
     SELECT DISTINCT ON (code) code, modele, fam FROM lignes ORDER BY code, (feuille = 'planning') DESC, rang
   ), ots AS (
@@ -1788,13 +1795,13 @@ BEGIN
   fam_t AS (
     SELECT fam, count(*) FILTER (WHERE fin BETWEEN v_n_deb AND v_n_fin) AS t_n,
                 count(*) FILTER (WHERE fin BETWEEN v_p_deb AND v_p_fin) AS t_p
-      FROM lignes GROUP BY fam
+      FROM prod GROUP BY fam
   ), fam_o AS (
     SELECT fam, count(*) FILTER (WHERE d BETWEEN v_n_deb AND v_n_fin) AS o_n, sum(total) FILTER (WHERE d BETWEEN v_n_deb AND v_n_fin) AS ca_n,
                 count(*) FILTER (WHERE d BETWEEN v_p_deb AND v_p_fin) AS o_p, sum(total) FILTER (WHERE d BETWEEN v_p_deb AND v_p_fin) AS ca_p
       FROM ots_m GROUP BY fam
   ), mod_t AS (
-    SELECT fam, modele, count(*) AS t_n FROM lignes WHERE fin BETWEEN v_n_deb AND v_n_fin GROUP BY fam, modele
+    SELECT fam, modele, count(*) AS t_n FROM prod WHERE fin BETWEEN v_n_deb AND v_n_fin GROUP BY fam, modele
   ), mod_o AS (
     SELECT fam, modele, count(*) AS o_n, sum(total) AS ca_n FROM ots_m WHERE d BETWEEN v_n_deb AND v_n_fin GROUP BY fam, modele
   ), mods AS (
@@ -1848,8 +1855,10 @@ BEGIN
       'ca_p', (SELECT coalesce(sum(total), 0) FROM ots_m WHERE d BETWEEN v_p_deb AND v_p_fin),
       'ot_n', (SELECT count(*) FROM ots_m WHERE d BETWEEN v_n_deb AND v_n_fin),
       'ot_p', (SELECT count(*) FROM ots_m WHERE d BETWEEN v_p_deb AND v_p_fin),
-      'term_n', (SELECT count(*) FROM lignes WHERE fin BETWEEN v_n_deb AND v_n_fin),
-      'term_p', (SELECT count(*) FROM lignes WHERE fin BETWEEN v_p_deb AND v_p_fin)),
+      'term_n', (SELECT count(*) FROM prod WHERE fin BETWEEN v_n_deb AND v_n_fin),
+      'term_p', (SELECT count(*) FROM prod WHERE fin BETWEEN v_p_deb AND v_p_fin),
+      'vd_n', (SELECT count(*) FROM lignes WHERE vd AND fin BETWEEN v_n_deb AND v_n_fin),
+      'vd_p', (SELECT count(*) FROM lignes WHERE vd AND fin BETWEEN v_p_deb AND v_p_fin)),
     'familles', (SELECT jsonb_agg(jsonb_build_object('famille', f.fam, 'term_n', f.t_n, 'term_p', f.t_p, 'ot_n', f.o_n, 'ca_n', f.ca_n,
                     'ot_p', f.o_p, 'ca_p', f.ca_p,
                     'modeles', (SELECT coalesce(jsonb_agg(jsonb_build_object('modele', m.modele, 'term_n', m.t_n, 'ot_n', m.o_n, 'ca_n', m.ca_n)
@@ -1864,4 +1873,18 @@ BEGIN
   ) INTO v_res;
   RETURN v_res;
 END;
+$function$;
+
+-- Vente / destruction retirées des terminés (2026-12-22, migration stats_termines)
+CREATE OR REPLACE FUNCTION public._stats_vente_destruction(p_motif text, p_detail text, p_chantier text, p_travaux text, p_ot boolean)
+ RETURNS boolean
+ LANGUAGE sql
+ IMMUTABLE
+ SET search_path TO 'public'
+AS $function$
+  SELECT coalesce(p_motif, '') IN ('vente', 'ferraillage', 'epave')
+      OR (coalesce(p_motif, '') = 'autre' AND upper(coalesce(p_detail, '')) LIKE '%VENTE%')
+      OR ch ~ '(RITCHIE|\mRBSA\M|\mBCBJ\M|\mDRCB\M)'
+      OR (NOT coalesce(p_ot, false) AND (tr LIKE '%VENTE%' OR ch ~ '^0?102\M'))
+  FROM (SELECT upper(coalesce(p_chantier, '')) AS ch, upper(coalesce(p_travaux, '')) AS tr) x;
 $function$;
