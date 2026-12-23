@@ -96,6 +96,12 @@ table.ta-table{width:100%;min-width:0;border-collapse:collapse;font-size:13px}
 .ta-cell.c-bad{background:rgba(239,68,68,.25);color:#ef4444}
 .ta-cell.c-hors{background:transparent;cursor:default}
 .ta-cell.c-todo,.ta-cell.c-future{background:transparent;border:1px dashed var(--border);color:var(--muted)}
+/* Jours d'essai, avant la mise en service : consultation seule */
+.ta-cell.c-essai{background:transparent;border:1px dotted var(--border);color:var(--muted);font-weight:500}
+.ta-essai,.ta-tot.ta-essai{color:var(--muted);font-weight:500}
+.ta-essai .ta-bar{opacity:.4}
+.ta-gh.week.essai,.ta-gh.week.essai:hover{background:transparent;border:1px dotted var(--border);cursor:default}
+.ta-wk.essai{background:transparent;border:1px dotted var(--border);color:var(--muted);font-weight:500}
 .ta-cell.lk{opacity:.5}
 .ta-cell.sel{outline:2px solid var(--accent);outline-offset:1px;opacity:1}
 .ta-wk{height:32px;border-radius:6px;display:flex;align-items:center;justify-content:center;gap:2px;font-size:12px;font-weight:600;font-variant-numeric:tabular-nums;background:rgba(79,143,224,.14);border:1px solid rgba(79,143,224,.45)}

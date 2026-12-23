@@ -311,6 +311,20 @@ function taDayRaw(ds, empId, iso) {
   return Object.assign(base, { kind: 'future' });
 }
 
+// Jours d'essai (avant la mise en service, 2026-12-23, demande de Hugo) : AFFICHAGE seul, en gris. Les calculs
+// (mois, heures sup, semaines à verrouiller, clôture, export paie, PDF) passent par taDay, où ces jours valent 0.
+function taEssai(ds, empId, iso) {
+  if (!taAvant(iso)) return null;
+  const dd = taDayRaw(ds, empId, iso);
+  const txt = dd.kind === 'work' ? (dd.missingOut ? '?' : taFh1(dd.hours)) : dd.kind === 'abs' ? dd.code + (dd.half ? '½' : '') : '';
+  return { dd, txt, hours: dd.kind === 'work' && !dd.missingOut ? dd.hours : 0 };
+}
+function taEssaiSum(ds, empId, from, to) {
+  let t = 0;
+  for (let d = from; d <= to; d = taAdd(d, 1)) { const x = taEssai(ds, empId, d); if (x) t += x.hours; }
+  return t;
+}
+
 function taMonthEmps(mo) {
   const first = taMonthFirst(mo.y, mo.m), last = taMonthLast(mo.y, mo.m);
   return employees
@@ -448,6 +462,8 @@ function taRenderToday() {
     let wk = 0, mo = 0;
     for (let d = mon; d <= today; d = taAdd(d, 1)) wk += taDay(taDsFor(d) || ds, e.id, d).hours;
     for (let d = ds.first; d <= today; d = taAdd(d, 1)) mo += taDay(ds, e.id, d).hours;
+    const essai = taAvant(today);
+    if (essai) { wk = 0; for (let d = mon; d <= today; d = taAdd(d, 1)) wk += taEssaiSum(taDsFor(d) || ds, e.id, d, d); mo = taEssaiSum(ds, e.id, ds.first, today); }
     const cp = taCp(e), c = taContrat(e);
     let acts = '';
     if (t.st === 'missing') acts = `<button class="btn btn-ghost btn-sm" onclick="taOpen('punch',{emp:'${e.id}',type:'ENTREE',date:'${today}',time:taHM(taNowMin())})">Pointer l’arrivée</button>
@@ -458,8 +474,8 @@ function taRenderToday() {
       <td class="ta-c-nom"><button class="ta-link" onclick="taOpenEmp('${e.id}')">${taEsc(taName(e))}</button><div class="ta-small">${taEsc(e.poste || '')}</div></td>
       <td class="ta-c-st"><span class="ta-dot" style="background:${dot}"></span>${taEsc(t.label)}</td>
       <td class="num ta-c-jour">${t.min ? taDur(t.min) : '—'}</td>
-      <td class="ta-c-sem"><div class="num">${taFh1(wk)} h / ${taFh(c)} h</div><div class="ta-bar"><i style="width:${Math.min(100, Math.round(wk / c * 100))}%"></i></div></td>
-      <td class="num ta-c-mois">${taFh1(mo)} h</td>
+      <td class="ta-c-sem${essai ? ' ta-essai' : ''}"><div class="num">${taFh1(wk)} h / ${taFh(c)} h</div><div class="ta-bar"><i style="width:${Math.min(100, Math.round(wk / c * 100))}%"></i></div></td>
+      <td class="num ta-c-mois${essai ? ' ta-essai' : ''}">${taFh1(mo)} h</td>
       <td class="num ta-c-cp">${taFh(cp.solde)} j</td>
       <td class="ta-acts-td"><div class="ta-acts">${acts}</div></td></tr>`);
   });
@@ -474,6 +490,7 @@ function taRenderToday() {
   let alerts = '';
   if (!TA.cfg.debut_pointage) alerts = `<div class="ta-alert info"><span>Phase de test : la date de mise en service du pointage n’est pas fixée. Rien n’est à clôturer pour la paie tant qu’elle ne l’est pas.</span>
       <button class="btn btn-ghost btn-sm" onclick="showTab('settings')">Paramètres</button></div>`;
+  else if (taAvant(today)) alerts = `<div class="ta-alert info"><span>Période d’essai jusqu’à la mise en service du ${taEsc(taNice(TA.cfg.debut_pointage))} ${TA.cfg.debut_pointage.slice(0, 4)} : les heures en gris sont affichées pour information, elles ne comptent pas.</span></div>`;
   else if (pds && !(pc && pc.cloture) && !taAvant(pds.last)) {
     const n = taIssues(pds).length;
     alerts = `<div class="ta-alert"><span>${taCap(taMonthLabel(prev))} n’est pas clôturé${n ? ' : ' + n + ' jour(s) à régler' : ''} avant l’export paie.</span>
@@ -548,6 +565,10 @@ function taRenderMonth() {
     w.days.forEach(d => { cols += ' minmax(30px,1fr)'; head += `<div class="ta-gh day${TA.hol.has(d) ? ' hol' : ''}" title="${taEsc(TA.hol.get(d) || '')}"><b>${taD(d).getUTCDate()}</b><span>${'LMMJV'[taDow(d) - 1]}</span></div>`; });
     cols += ' minmax(52px,1.5fr)';
     const allLk = emps.filter(e => taEmpInWeek(e, w.mon)).every(e => taLocked(ds, e.id, w.mon));
+    if (taAvant(taAdd(w.mon, 4))) {   // semaine d'essai : rien à verrouiller
+      head += `<div class="ta-gh week essai" title="Avant la mise en service : semaine non comptée"><b>S${w.n}</b><span>essai</span></div>`;
+      return;
+    }
     const att = w.attach === key ? '' : w.attach;
     const subTxt = w.cross ? 'HS en ' + TA_MOIS_L[+w.attach.slice(5) - 1] : (allLk ? 'verrouillée' : 'semaine');
     head += `<button class="ta-gh week${w.cross ? ' cross' : ''}${att ? ' other' : ''}" onclick="taOpen('lockWeek',{mon:'${w.mon}'})" title="Vérifier et verrouiller la semaine">
@@ -561,9 +582,10 @@ function taRenderMonth() {
     rows += `<button class="ta-gname" onclick="taOpenEmp('${e.id}')">${taEsc(taName(e))}</button>`;
     m.weeks.forEach(wk => {
       wk.w.days.forEach(d => {
-        const dd = taDay(ds, e.id, d);
+        const dd = taDay(ds, e.id, d), es = taEssai(ds, e.id, d);
         let label = '', cls = '';
-        if (dd.kind === 'hors') { label = ''; cls = 'c-hors'; }
+        if (es) { label = es.txt; cls = es.dd.kind === 'hors' ? 'c-hors' : 'c-essai'; }
+        else if (dd.kind === 'hors') { label = ''; cls = 'c-hors'; }
         else if (dd.bad) { label = '!'; cls = TA_CELL.BAD; }
         else if (dd.kind === 'abs') { label = dd.code + (dd.half ? '½' : ''); cls = TA_CELL[dd.code]; }
         else if (dd.kind === 'work') { label = taFh1(dd.hours); cls = TA_CELL.work + (dd.running ? ' c-run' : ''); }
@@ -572,19 +594,24 @@ function taRenderMonth() {
         const sel = TA.drawer && TA.drawer.kind === 'day' && TA.drawer.emp === e.id && TA.drawer.iso === d;
         rows += `<button class="ta-cell ${cls}${wk.locked ? ' lk' : ''}${sel ? ' sel' : ''}" onclick="taOpenDay('${e.id}','${d}')" aria-label="${taEsc(taName(e) + ', ' + taNice(d))}">${label}</button>`;
       });
+      if (taAvant(taAdd(wk.w.mon, 4))) {
+        rows += `<div class="ta-wk essai" title="Essai, non compté">${taFh1(taEssaiSum(ds, e.id, wk.w.mon, taAdd(wk.w.mon, 6)))}</div>`;
+        return;
+      }
       const tip = wk.w.cross ? `Semaine complète : ${taFh(wk.full)} h dont ${taFh(wk.inMonth)} h en ${TA_MOIS_L[mo.m - 1]}` : '';
       rows += `<div class="ta-wk${wk.locked ? ' lk' : ''}${wk.w.cross ? ' cross' : ''}${wk.bad ? ' bad' : ''}" title="${taEsc(tip)}">${wk.locked ? '🔒' : ''}${taFh1(wk.full)}</div>`;
     });
     const abs = ['CP', 'MAL', 'EVT', 'SS', 'AUT', 'F'].filter(c => m[c]).map(c => taFh(m[c]) + ' ' + c).join(' · ') || '—';
-    rows += `<div class="ta-tot">${taFh1(m.hours)}</div><div class="ta-tot">${m.hs25 ? taFh(m.hs25) : '—'}</div><div class="ta-tot">${m.hs50 ? taFh(m.hs50) : '—'}</div>
+    rows += `${taAvant(ds.last) ? `<div class="ta-tot ta-essai" title="Essai, non compté">${taFh1(taEssaiSum(ds, e.id, ds.first, ds.last))}</div>` : `<div class="ta-tot">${taFh1(m.hours)}</div>`}<div class="ta-tot">${m.hs25 ? taFh(m.hs25) : '—'}</div><div class="ta-tot">${m.hs50 ? taFh(m.hs50) : '—'}</div>
       <div class="ta-tot small">${abs}</div><div class="ta-tot">${taFh(taCp(e).solde)}</div>`;
   });
   const issues = taIssues(ds);
   const legend = [['7', 'heures', 'work'], ['CP', 'congé payé', 'CP'], ['MAL', 'maladie', 'MAL'], ['EVT', 'év. familial', 'EVT'], ['SS', 'sans solde', 'SS'],
     ['AUT', 'autre', 'AUT'], ['F', 'férié', 'F'], ['!', 'à régler', 'BAD']].map(l => `<span><i class="ta-cell ${TA_CELL[l[2]]}">${l[0]}</i>${l[1]}</span>`).join('');
   let banner = '';
+  if (taAvant(ds.first)) banner = `<div class="ta-note">Période d’essai, avant la mise en service du ${taEsc(taNice(TA.cfg.debut_pointage))} ${TA.cfg.debut_pointage.slice(0, 4)} : les jours en gris sont affichés pour consultation. Ils ne comptent ni dans les heures ni pour la paie. « ? » = sortie manquante.</div>`;
   if (clot && clot.cloture) banner = taClosedCard(mo, clot);
-  else if (issues.length) banner = `<div class="ta-alert"><span>${issues.length} jour(s) en rouge à régler avant de pouvoir clôturer ${TA_MOIS_L[mo.m - 1]}.</span>
+  else if (issues.length) banner += `<div class="ta-alert"><span>${issues.length} jour(s) en rouge à régler avant de pouvoir clôturer ${TA_MOIS_L[mo.m - 1]}.</span>
     <button class="btn btn-ghost btn-sm" onclick="taGo({tab:'close',drawer:null})">Voir la liste</button></div>`;
   return `${taMonthNav()}${banner}
     <div class="ta-legend">${legend}<span class="ta-small">· clic sur un jour pour le détail, sur « S » pour verrouiller la semaine · encadré pointillé : semaine à cheval sur deux mois</span></div>
@@ -737,7 +764,7 @@ function taDrawerDay(e, iso) {
   let body = '';
   const absNew = `taOpen('abs',{emp:'${e.id}',from:'${iso}',to:'${iso}'})`, corrNew = `taOpen('corr',{emp:'${e.id}',date:'${iso}'})`;
   if (dd.kind === 'hors') body = dd.avant
-    ? `<div class="ta-note">Avant la mise en service du pointage (${taEsc(taNice(TA.cfg.debut_pointage))}) : ce jour ne compte pas.</div>`
+    ? taEssaiJour(ds, e, iso)
     : '<div class="ta-note">Hors contrat ce jour-là (avant l’entrée ou après la sortie).</div>';
   else if (TA.draft && TA.draft.key === e.id + '|' + iso) {
     const d = TA.draft, f = (lbl, k) => `<div class="fg"><label>${lbl}</label><input type="time" value="${d[k]}" oninput="TA.draft.${k}=this.value;taDraftCheck()"></div>`;
@@ -790,6 +817,21 @@ function taDrawerDay(e, iso) {
     }
   }
   return head + lock + body + `<div class="ta-dr-foot"><button class="ta-link" onclick="taOpenEmp('${e.id}')">Voir la fiche de ${taEsc(e.prenom)} →</button></div>`;
+}
+
+// Détail d'un jour d'essai : consultation seule (aucun bouton).
+function taEssaiJour(ds, e, iso) {
+  const dd = taEssai(ds, e.id, iso).dd;
+  const note = `<div class="ta-note">Avant la mise en service du pointage (${taEsc(taNice(TA.cfg.debut_pointage))}) : jour d’essai, affiché pour consultation. Il ne compte pas.</div>`;
+  if (dd.kind === 'hors') return note + '<div class="ta-note">Hors contrat ce jour-là.</div>';
+  const cg = dd.conge, abs = dd.kind === 'abs' ? (dd.code === 'F' ? 'Jour férié (' + dd.label + ')' : TA_ABS[dd.code] + (dd.half ? ' (' + TA_HALF[dd.half] + ')' : ''))
+    : cg ? TA_ABS[TA_CODE[cg.type]] + (cg.demi_journee ? ' (' + TA_HALF[cg.demi_journee] + ')' : '') : '';
+  const list = dd.punches.map(p => `<div class="ta-punch${p.valide ? '' : ' off'}"><span class="ta-tag ${p.type === 'ENTREE' || p.type === 'PAUSE_FIN' ? 'in' : 'out'}">${{ ENTREE: 'Entrée', SORTIE: 'Sortie', PAUSE_DEBUT: 'Pause', PAUSE_FIN: 'Reprise' }[p.type] || taEsc(p.type)}</span>
+      <span class="ta-time">${taParisHM(p.horodatage)}</span><span class="ta-small">${p.valide ? taEsc(TA_SRC[p.source] || p.source) : 'annulé'}${p.raison_modif ? ' · ' + taEsc(p.raison_modif) : ''}</span></div>`).join('')
+    + dd.corr.map(c => `<div class="ta-punch"><span class="ta-tag corr">${c.delta_min > 0 ? '+' : '−'}${taFh(Math.abs(c.delta_min) / 60)} h</span><span class="ta-small">${taEsc(c.commentaire)}</span></div>`).join('');
+  const tot = dd.kind === 'work' ? (dd.missingOut ? 'sortie manquante' : taFh(dd.hours) + ' h' + (dd.running ? ' (en cours)' : '')) : '0 h';
+  return note + (abs ? `<div class="ta-note">${taEsc(abs)}</div>` : '')
+    + `<div class="ta-sec ta-essai"><div class="ta-row"><b>Pointages</b><span>Total : <b>${tot}</b> (non compté)</span></div>${list || '<div class="ta-small">Aucun pointage.</div>'}</div>`;
 }
 
 function taDraftStart(empId, iso) {
@@ -845,7 +887,8 @@ function taDrawerEmp(e) {
   const nLk = weeks.filter(w => taLocked(ds, e.id, w.mon)).length;
   const tiles = [
     ['Aujourd’hui', { absent: 'Absent', missing: 'Pas pointé', left: 'Parti', present: 'Présent', hors: '—' }[t0.st], t0.label],
-    [taCap(TA_MOIS_L[ds.mo.m - 1]) + ' — heures', taFh1(m.hours) + ' h', 'HS : ' + taFh(m.hs25) + ' h à 25 % · ' + taFh(m.hs50) + ' h à 50 %'],
+    taAvant(ds.last) ? [taCap(TA_MOIS_L[ds.mo.m - 1]) + ' — essai', taFh1(taEssaiSum(ds, e.id, ds.first, ds.last)) + ' h', 'avant la mise en service : non compté']
+      : [taCap(TA_MOIS_L[ds.mo.m - 1]) + ' — heures', taFh1(m.hours) + ' h', 'HS : ' + taFh(m.hs25) + ' h à 25 % · ' + taFh(m.hs50) + ' h à 50 %'],
     ['CP restants', taFh(cp.solde) + ' j', 'acquis ' + taFh(cp.acquis) + ' j · pris ' + taFh(cp.pris) + ' j depuis le 1er juin'],
     ['Semaines de ' + TA_MOIS_C[ds.mo.m - 1], nLk + ' / ' + weeks.length, 'verrouillées'],
   ].map(t => `<div class="ta-tile"><div class="ta-small">${t[0]}</div><b>${taEsc(t[1])}</b><div class="ta-small">${taEsc(t[2])}</div></div>`).join('');
@@ -861,7 +904,8 @@ function taDrawerEmp(e) {
   for (let d = taToday(), g = 0; days.length < 7 && g < 20; d = taAdd(d, -1), g++) {
     if (!taIsWeekday(d) || d < cur.start) continue;
     const dd = taDay(cur, e.id, d);
-    const val = dd.bad ? '<span style="color:var(--danger);font-weight:700">à régler</span>' : dd.kind === 'abs' ? TA_ABS[dd.code] : dd.kind === 'work' ? taFh(dd.hours) + ' h' : dd.kind === 'todo' ? 'pas encore pointé' : '—';
+    const es = taEssai(cur, e.id, d);
+    const val = es ? `<span class="ta-essai">${es.txt ? es.dd.kind === 'work' && !es.dd.missingOut ? es.txt + ' h (essai)' : es.dd.kind === 'abs' ? taEsc(TA_ABS[es.dd.code]) : 'sortie manquante (essai)' : '—'}</span>` : dd.bad ? '<span style="color:var(--danger);font-weight:700">à régler</span>' : dd.kind === 'abs' ? TA_ABS[dd.code] : dd.kind === 'work' ? taFh(dd.hours) + ' h' : dd.kind === 'todo' ? 'pas encore pointé' : '—';
     days.push(`<button class="ta-listbtn ta-row" onclick="taOpenDay('${e.id}','${d}')"><span>${taCap(taNice(d))}</span><span>${val}</span></button>`);
   }
   const today = taToday();
