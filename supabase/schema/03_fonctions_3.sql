@@ -1761,6 +1761,57 @@ AS $function$
   FROM (SELECT coalesce((coalesce(p_debut, p_fin) AT TIME ZONE 'Europe/Paris')::date - 60, '1900-01-01'::date) AS d) x;
 $function$;
 
+CREATE OR REPLACE FUNCTION public._stats_facture(p_annee integer)
+ RETURNS jsonb
+ LANGUAGE sql
+ STABLE
+ SET search_path TO 'public'
+AS $function$
+  WITH par_code AS (
+    SELECT DISTINCT ON (code) code, upper(btrim(coalesce(modele, ''))) AS modele, _stats_famille(modele) AS fam
+      FROM planning_lignes ORDER BY code, (feuille = 'planning') DESC, rang
+  ), fac AS (
+    SELECT fm.code_planning AS code, fm.facture_numero AS num, fm.facture_date AS d, coalesce(fm.facture_ht, 0) AS ht, fm.source,
+           coalesce(c.modele, '') AS modele, coalesce(c.fam, 'Autres') AS fam
+      FROM facturation_modules fm LEFT JOIN par_code c ON c.code = fm.code_planning
+     WHERE fm.statut = 'facture'
+  ), acs AS (   -- dernier dossier ACS daté : les suivants attendent leur date (export ACS 2026)
+    SELECT max(num) AS dernier FROM fac WHERE source = 'matrice' AND d IS NOT NULL AND num ~ '^[0-9]{6}$'
+  ), adater AS (
+    SELECT f.* FROM fac f, acs WHERE f.d IS NULL AND f.num ~ '^[0-9]{6}$' AND f.num > acs.dernier
+  ), ots AS (
+    SELECT upper(btrim(h.code_planning)) AS code, coalesce(h.total, 0) AS total
+      FROM ot_historique h
+     WHERE h.annee BETWEEN 2000 AND 2100 AND h.mois BETWEEN 1 AND 12
+       AND extract(year FROM coalesce(h.date_fin, make_date(h.annee, h.mois, 1))) = p_annee
+    UNION ALL
+    SELECT upper(btrim(f.code_planning)), coalesce(f.total_ht, 0) FROM _ot_fiches_hors_excel() f
+     WHERE extract(year FROM _ot_fiche_date(f)) = p_annee
+  ), ot_c AS (SELECT coalesce(code, '') AS code, sum(total) AS ot FROM ots GROUP BY 1
+  ), rap AS (   -- par matériel : OT de l'année d'un côté, facture de l'autre
+    SELECT coalesce(o.code, f.code) AS code, coalesce(o.ot, 0) AS ot, f.num, f.d, f.ht,
+           CASE WHEN extract(year FROM f.d) = p_annee THEN f.ht ELSE 0 END AS fac_n,
+           f.code IS NOT NULL AS facture, a.code IS NOT NULL AS adater
+      FROM ot_c o FULL JOIN fac f ON f.code = o.code LEFT JOIN adater a ON a.code = f.code
+     WHERE o.code IS NOT NULL OR extract(year FROM f.d) = p_annee
+  )
+  SELECT jsonb_build_object(
+    'mois', (SELECT coalesce(jsonb_agg(jsonb_build_object('annee', a, 'mois', m, 'nb', nb, 'ht', ht) ORDER BY a, m), '[]'::jsonb)
+               FROM (SELECT extract(year FROM d)::integer AS a, extract(month FROM d)::integer AS m, count(*) AS nb, sum(ht) AS ht
+                       FROM fac WHERE extract(year FROM d) IN (p_annee, p_annee - 1) GROUP BY 1, 2) x),
+    'familles', (SELECT coalesce(jsonb_agg(jsonb_build_object('famille', fam, 'nb_n', nb_n, 'ht_n', ht_n, 'nb_p', nb_p, 'ht_p', ht_p)
+                    ORDER BY array_position(ARRAY['Modules', 'Containers', 'Sanitaires', 'Établis', 'Autres'], fam)), '[]'::jsonb)
+               FROM (SELECT fam, count(*) FILTER (WHERE extract(year FROM d) = p_annee) AS nb_n,
+                            coalesce(sum(ht) FILTER (WHERE extract(year FROM d) = p_annee), 0) AS ht_n,
+                            count(*) FILTER (WHERE extract(year FROM d) = p_annee - 1) AS nb_p,
+                            coalesce(sum(ht) FILTER (WHERE extract(year FROM d) = p_annee - 1), 0) AS ht_p
+                       FROM fac WHERE extract(year FROM d) IN (p_annee, p_annee - 1) GROUP BY fam) y),
+    'a_dater', (SELECT jsonb_build_object('nb', count(*), 'ht', coalesce(sum(ht), 0)) FROM adater),
+    'rappro', (SELECT coalesce(jsonb_agg(jsonb_build_object('code', r.code, 'modele', coalesce(c.modele, ''), 'ot', r.ot, 'fac_n', r.fac_n,
+                    'facture', r.facture, 'num', r.num, 'date', r.d, 'ht', r.ht, 'adater', r.adater) ORDER BY r.code), '[]'::jsonb)
+                 FROM rap r LEFT JOIN par_code c ON c.code = r.code WHERE r.ot <> r.fac_n));
+$function$;
+
 CREATE OR REPLACE FUNCTION public.stats_recond(p_annee integer)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -1879,7 +1930,8 @@ BEGIN
                     'etape', etape, 'de_cote', de_cote, 'sans_agence', sans_agence, 'montant', round(montant), 'source', source,
                     'fin', fin, 'ot_fait', ot_fait)
                   ORDER BY etape, fin NULLS LAST, rang), '[]'::jsonb) FROM parc_m),
-    'partis_non_factures', '[]'::jsonb
+    'partis_non_factures', '[]'::jsonb,
+    'facture', _stats_facture(p_annee)
   ) INTO v_res;
   RETURN v_res;
 END;
