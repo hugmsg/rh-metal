@@ -1898,13 +1898,16 @@ BEGIN
   ), parc_m AS (
     SELECT pa.*,
       coalesce(fi.mt, hi.mt, dv.mt, mo.m, mt.m, 0) AS montant,
+      fi.statut AS fiche, (fi.envoye_le AT TIME ZONE 'Europe/Paris')::date AS envoye_le, cd.numero AS cde, cd.le AS cde_le,
       CASE WHEN fi.mt IS NOT NULL OR hi.mt IS NOT NULL THEN 'ot' WHEN dv.mt IS NOT NULL THEN 'devis' ELSE 'moyenne' END AS source
       FROM parc pa
-      LEFT JOIN LATERAL (SELECT coalesce(f.total_ht, (_ot_totaux(f.id)->>'total')::numeric) AS mt FROM ot_fiches f
+      LEFT JOIN LATERAL (SELECT coalesce(f.total_ht, (_ot_totaux(f.id)->>'total')::numeric) AS mt, f.statut, f.envoye_le FROM ot_fiches f
                           WHERE f.code_planning = pa.code AND f.statut <> 'annulee' ORDER BY f.cree_le DESC LIMIT 1) fi ON true
       LEFT JOIN LATERAL (SELECT h.total AS mt FROM ot_historique h WHERE h.code_planning = pa.code ORDER BY h.date_fin DESC NULLS LAST LIMIT 1) hi ON true
       LEFT JOIN LATERAL (SELECT c.total_ht AS mt FROM chiffrages c WHERE upper(c.code_planning) = pa.code
                             AND c.statut NOT IN ('annule', 'refuse') ORDER BY c.cree_le DESC LIMIT 1) dv ON true
+      LEFT JOIN LATERAL (SELECT c.numero, (c.cree_le AT TIME ZONE 'Europe/Paris')::date AS le FROM commandes_loxam c
+                          WHERE upper(c.code_planning) = pa.code AND c.statut = 'validee' ORDER BY c.cree_le DESC LIMIT 1) cd ON true
       LEFT JOIN moy mo ON mo.fam = pa.fam
       CROSS JOIN moy_tout mt
   )
@@ -1928,7 +1931,8 @@ BEGIN
     'moyennes', (SELECT coalesce(jsonb_object_agg(fam, round(m)), '{}'::jsonb) FROM moy),
     'encours', (SELECT coalesce(jsonb_agg(jsonb_build_object('code', code, 'modele', modele, 'famille', fam, 'chantier', chantier,
                     'etape', etape, 'de_cote', de_cote, 'sans_agence', sans_agence, 'montant', round(montant), 'source', source,
-                    'fin', fin, 'ot_fait', ot_fait)
+                    'fin', fin, 'ot_fait', ot_fait,
+                    'fiche', fiche, 'envoye_le', envoye_le, 'cde', cde, 'cde_le', cde_le, 'pas_ot', pas_ot)
                   ORDER BY etape, fin NULLS LAST, rang), '[]'::jsonb) FROM parc_m),
     'partis_non_factures', '[]'::jsonb,
     'facture', _stats_facture(p_annee)

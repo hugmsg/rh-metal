@@ -1,7 +1,7 @@
 # Schéma Supabase — photo de la structure réelle
 
 Projet `ajewxwxerrjnnervzjwm` (partagé rh-metal / sonotrad-pwa), schéma `public`.
-**Photo prise le 2026-10-16, mise à jour le 2026-12-23**, lue directement en base (pas reconstituée depuis les
+**Photo prise le 2026-10-16, mise à jour le 2026-12-24**, lue directement en base (pas reconstituée depuis les
 migrations). Chaque fichier a été comparé à la base par empreinte md5 : identiques.
 
 Ce dossier contient **la structure, pas les données** (les données sont sauvegardées à part,
