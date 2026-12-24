@@ -1930,7 +1930,7 @@ BEGIN
                   ORDER BY array_position(ARRAY['Modules', 'Containers', 'Sanitaires', 'Établis', 'Autres'], f.fam)) FROM familles f),
     'moyennes', (SELECT coalesce(jsonb_object_agg(fam, round(m)), '{}'::jsonb) FROM moy),
     'encours', (SELECT coalesce(jsonb_agg(jsonb_build_object('code', code, 'modele', modele, 'famille', fam, 'chantier', chantier,
-                    'etape', etape, 'de_cote', de_cote, 'sans_agence', sans_agence, 'montant', round(montant), 'source', source,
+                    'etape', etape, 'de_cote', de_cote, 'sans_agence', sans_agence, 'montant', round(montant, 2), 'source', source,
                     'fin', fin, 'ot_fait', ot_fait,
                     'fiche', fiche, 'envoye_le', envoye_le, 'cde', cde, 'cde_le', cde_le, 'pas_ot', pas_ot)
                   ORDER BY etape, fin NULLS LAST, rang), '[]'::jsonb) FROM parc_m),
